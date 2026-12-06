@@ -69,21 +69,21 @@ type TxnInput struct {
 
 func (in *TxnInput) validate() error {
 	if !in.Direction.Valid() {
-		return fmt.Errorf("direction 必须是 income|expense")
+		return validErr("direction 必须是 income|expense")
 	}
 	if in.AmountCents <= 0 || in.AmountCents > MaxAmountCents {
-		return fmt.Errorf("金额必须在 0.01 ~ %.2f 元之间", float64(MaxAmountCents)/100)
+		return validErr("金额必须在 0.01 ~ %.2f 元之间", float64(MaxAmountCents)/100)
 	}
 	if !tz.ValidDate(in.TxnDate) {
-		return fmt.Errorf("交易日期格式必须是 YYYY-MM-DD")
+		return validErr("交易日期格式必须是 YYYY-MM-DD")
 	}
 	if in.TxnTime != "" && !tz.ValidTime(in.TxnTime) {
-		return fmt.Errorf("交易时刻格式必须是 HH:MM")
+		return validErr("交易时刻格式必须是 HH:MM")
 	}
 	switch in.Source {
 	case "manual", "qq", "web_parse_draft":
 	default:
-		return fmt.Errorf("source 必须是 manual|qq|web_parse_draft")
+		return validErr("source 必须是 manual|qq|web_parse_draft")
 	}
 	return nil
 }

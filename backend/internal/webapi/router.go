@@ -1,34 +1,47 @@
 // Package webapi 提供 /healthz 健康检查与 /api 管理路由的装配点。
-// 各业务 handler 随里程碑逐步挂入。
 package webapi
 
 import (
 	"encoding/json"
 	"net/http"
 
+	"github.com/TeemoSun/tallybook/backend/internal/ledger"
 	"github.com/TeemoSun/tallybook/backend/internal/settings"
 )
 
-// Deps 汇总路由依赖；ledger 在 M1 加入。
+// Deps 汇总路由依赖。
 type Deps struct {
 	Settings *settings.Store
-	// Ledger *ledger.Service — M1
+	Ledger   *ledger.Service
 }
 
-func NewRouter(store *settings.Store, _ any) http.Handler {
-	d := &Deps{Settings: store}
+func NewRouter(store *settings.Store, ledgerSvc *ledger.Service) http.Handler {
+	d := &Deps{Settings: store, Ledger: ledgerSvc}
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	mux.HandleFunc("GET /readyz", d.handleReadyz)
+
 	mux.HandleFunc("GET /api/settings", d.handleGetSettings)
 	mux.HandleFunc("PUT /api/settings", d.handleUpdateSettings)
 
-	// TODO(M1-M3): /api/transactions /api/stats /api/categories /api/overview
-	//               /api/drafts /api/bind-codes /api/parse-try /api/export.csv
-	//               /qq/callback（M3.5，验签保护）
+	mux.HandleFunc("GET /api/transactions", d.handleListTx)
+	mux.HandleFunc("POST /api/transactions", d.handleCreateTx)
+	mux.HandleFunc("PUT /api/transactions/{id}", d.handleUpdateTx)
+	mux.HandleFunc("POST /api/transactions/{id}/void", d.handleVoidTx)
+
+	mux.HandleFunc("GET /api/stats", d.handleStats)
+	mux.HandleFunc("GET /api/export.csv", d.handleExportCSV)
+
+	mux.HandleFunc("GET /api/categories", d.handleListCategories)
+	mux.HandleFunc("POST /api/categories", d.handleCreateCategory)
+	mux.HandleFunc("PUT /api/categories/{id}", d.handleUpdateCategory)
+	mux.HandleFunc("DELETE /api/categories/{id}", d.handleDeleteCategory)
+
+	// TODO(M2): /api/drafts /api/parse-try；TODO(M3): /api/bind-codes /api/overview
+	// TODO(M3.5): /qq/callback（验签保护）
 
 	return logMiddleware(mux)
 }

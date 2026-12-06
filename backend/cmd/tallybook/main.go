@@ -14,6 +14,7 @@ import (
 
 	"github.com/TeemoSun/tallybook/backend/internal/config"
 	"github.com/TeemoSun/tallybook/backend/internal/db"
+	"github.com/TeemoSun/tallybook/backend/internal/ledger"
 	"github.com/TeemoSun/tallybook/backend/internal/settings"
 	"github.com/TeemoSun/tallybook/backend/internal/webapi"
 )
@@ -61,8 +62,11 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// TODO(M1): 装配 ledger 服务与渠道/后台 worker。
-	mux := webapi.NewRouter(store, nil /* ledger */)
+	// 网页与渠道共用同一账本服务。
+	ledgerSvc := ledger.New(database)
+
+	// TODO(M2): 解析管线；TODO(M3): 渠道连接器与后台 worker。
+	mux := webapi.NewRouter(store, ledgerSvc)
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
 		Handler:           mux,
