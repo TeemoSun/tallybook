@@ -48,12 +48,12 @@ func run() error {
 	}
 	// 首次启动种子值：只在对应键无值时写入，之后以设置页为准。
 	if err := store.Seed(map[string]string{
-		"llm.base_url":   cfg.LLMBaseURL,
-		"llm.api_key":    cfg.LLMAPIKey,
-		"llm.model":      cfg.LLMModel,
-		"llm.effort":     cfg.LLMEffort,
-		"qq.app_id":      cfg.QQAppID,
-		"qq.app_secret":  cfg.QQAppSecret,
+		"llm.base_url":  cfg.LLMBaseURL,
+		"llm.api_key":   cfg.LLMAPIKey,
+		"llm.model":     cfg.LLMModel,
+		"llm.effort":    cfg.LLMEffort,
+		"qq.app_id":     cfg.QQAppID,
+		"qq.app_secret": cfg.QQAppSecret,
 	}); err != nil {
 		return fmt.Errorf("seed settings: %w", err)
 	}

@@ -60,7 +60,7 @@ func TestUpdateValidatesAndPersists(t *testing.T) {
 
 	// 非法值整体拒绝。
 	if err := store.Update(map[string]string{
-		"llm.model": "x",
+		"llm.model":  "x",
 		"llm.effort": "ultra",
 	}); err == nil {
 		t.Fatal("invalid effort should be rejected")

@@ -16,8 +16,8 @@ import (
 // Spec 定义一个配置键的类型与校验规则。
 type Spec struct {
 	Key      string
-	Secret   bool   // GET 时打码；PUT 空值 = 保持不变
-	Required bool   // 是否必须有值才能生效（用于 test-llm 等前置检查）
+	Secret   bool // GET 时打码；PUT 空值 = 保持不变
+	Required bool // 是否必须有值才能生效（用于 test-llm 等前置检查）
 	Validate func(string) error
 }
 
@@ -136,7 +136,7 @@ func (s *Store) Int(key string, def int64) int64 {
 // Item 是打码后的配置视图。
 type Item struct {
 	Key      string `json:"key"`
-	Value    string `json:"value"`    // 敏感项为 "***" + 末 4 位
+	Value    string `json:"value"` // 敏感项为 "***" + 末 4 位
 	HasValue bool   `json:"has_value"`
 	Secret   bool   `json:"secret"`
 	Required bool   `json:"required"`

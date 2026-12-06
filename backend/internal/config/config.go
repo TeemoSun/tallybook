@@ -9,7 +9,7 @@ import (
 )
 
 type Config struct {
-	DataDir   string
+	DataDir    string
 	ListenAddr string
 
 	// 首次启动种子值（可全部为空）
