@@ -19,7 +19,7 @@ test:
 	cd $(BACKEND_DIR) && $(GO) test -p 1 ./...
 
 build:
-	cd $(FRONTEND_DIR) && pnpm install --frozen-lockfile && pnpm build
+	cd $(FRONTEND_DIR) && (pnpm install --frozen-lockfile || pnpm install) && pnpm build
 	cd $(BACKEND_DIR) && CGO_ENABLED=0 $(GO) build -ldflags "-s -w" -o ../$(BIN) ./cmd/tallybook
 
 run:

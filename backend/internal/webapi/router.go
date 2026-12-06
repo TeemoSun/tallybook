@@ -7,6 +7,7 @@ import (
 
 	"github.com/TeemoSun/tallybook/backend/internal/ledger"
 	"github.com/TeemoSun/tallybook/backend/internal/settings"
+	"github.com/TeemoSun/tallybook/backend/internal/web"
 )
 
 // Deps 汇总路由依赖。
@@ -39,6 +40,15 @@ func NewRouter(store *settings.Store, ledgerSvc *ledger.Service) http.Handler {
 	mux.HandleFunc("POST /api/categories", d.handleCreateCategory)
 	mux.HandleFunc("PUT /api/categories/{id}", d.handleUpdateCategory)
 	mux.HandleFunc("DELETE /api/categories/{id}", d.handleDeleteCategory)
+
+	// 未知 API 路径返回 JSON 404（不落入 SPA fallback）
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
+		writeErr(w, http.StatusNotFound, "接口不存在")
+	})
+
+	// 前端静态资源 + SPA fallback（go:embed）。
+	// 不带方法限定，让 /api/ 前缀路由（更具体）自然优先。
+	mux.Handle("/", web.Handler())
 
 	// TODO(M2): /api/drafts /api/parse-try；TODO(M3): /api/bind-codes /api/overview
 	// TODO(M3.5): /qq/callback（验签保护）

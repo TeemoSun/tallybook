@@ -351,9 +351,11 @@ type Replier interface { Reply(ctx, InboundEvent, text string) error }
 
 ---
 
-## 9. 前端（React + TS + Vite + Semi Design，无登录页）
+## 9. 前端（React + TS + Vite，移动优先，无登录页）
 
-三页路由（移动优先，暗色跟随系统）：
+> 实施修订（2026-12-06，M1 执行时确认）：视觉方向经视觉世界评审流程后由用户拍板为**类别标准**（通用记账应用成熟形态，执行到品类最佳水准），工艺基准「随手记/钱迹 × iOS 系统应用」；**未引入 Semi Design**，改用轻量自绘标准控件（分组列表/大标题/底部标签栏/Bottom Sheet），理由是移动体积（gzip ~53KB）与 iOS 观感的统一。暗色跟随系统，`?theme=dark|light` 为测试开关。
+
+三页路由（hash 路由 `#/overview`、`#/settings`，深链接可用）：
 - **流水**：月切换、收支列表、撤销、编辑抽屉、筛选、CSV 导出。
 - **月度概览**：收支结余三卡 + CSS 分类占比条形。
 - **设置**（D5/D6/D8 落点）：

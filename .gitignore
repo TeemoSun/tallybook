@@ -4,3 +4,10 @@
 *.db-wal
 *.db-shm
 backups/
+backend/internal/web/dist/*
+!backend/internal/web/dist/.gitkeep
+.impeccable/review/
+.impeccable/mocks/
+node_modules/
+frontend/dist/
+*.tsbuildinfo
