@@ -1,10 +1,10 @@
 # TallyBook 自托管聊天记账系统 — 实施计划
 
-版本：v1.1（2026-12-06）
-状态：待 review，确认后动工
+版本：v1.2（2026-12-06）
+状态：**已确认动工**，逐项交付：每完成一项即 commit 并 push，遇到需用户操作的阻塞点时暂停并向用户提问
 上游文档：`自托管聊天记账系统 · 首版实施方案（Go）`（会话 2026-12-06）
 
-**v1.1 变更**：D2 模型选定并实测通过；新增 D5（运行配置放设置页在线管理）、D6（应用层不做登录，认证由反代承担）；相应调整数据模型、API、安全与配置章节。
+**v1.2 变更**：新增 D7（逐项交付+推送工作流）、D8（不导存量）、D9（绑定方向修正为"网页生码→QQ 发码给机器人"，修正 v1.1 笔误）、D10（移除应用内备份机制，由部署主机 系统级定期快照承担）。
 
 ---
 
@@ -15,9 +15,14 @@
 | D1 | QQ 收消息开发路径 | **WebSocket Gateway 先行**，Webhook 验签器作为同接口第二实现备用 | 出站连接，本测试服务器即可联调；部署主机 网络验证结果出来后可切换 |
 | D2 | 解析用云端模型 | **glm-5.3-flash**，端点 `https://llm.example.com/v1`（OpenAI 兼容），思考强度 `reasoning_effort=low` | 实测结论见 §1.2；配置在线可改（D5） |
 | D3 | 部署目标 | **部署主机x86_64**，开发环境（Linux 开发环境）开发 | 镜像按 amd64 构建；复用 反向代理 HTTPS 同域反代 |
-| D4 | 交付节奏 | v1.0 计划文档已交付并 review；动工另行确认 | — |
+| D4 | 交付节奏 | **逐项动工（已确认）**：完成一项 commit + push 一项；阻塞点暂停问用户 | 用户会按通知执行注册/审批类操作 |
 | D5 | 运行时配置管理 | 模型端点/API Key/模型名/思考强度、QQ 凭证、保留期等全部放**网页设置页在线管理**，存 SQLite `settings` 表；环境变量仅作首次启动种子值 | Key 在 API 返回中打码；见 §10 |
 | D6 | 管理页认证 | **应用不做账号密码登录**，认证边界在后台反向代理（由部署者启用） | 应用端口仅内网/容器可达，禁止直接暴露；安全约束见 §13 |
+| D7 | 存量数据 | **不需要导入历史账单**，上线从零开始记 | 表结构预留 `source` 字段，将来可补导入 |
+| D8 | QQ 绑定交互 | **网页生成一次性绑定码 → 用户用自己的 QQ 把码发给机器人 → 机器人确认完成绑定** | 码 6 位、10 分钟有效、单次使用；详见 §7.3 |
+| D9 | 备份机制 | **应用内不内置任何备份/快照任务**，由部署主机 自身的定期快照承担 | 数据目录须位于 部署主机 快照策略覆盖范围内；见 §11 |
+
+> v1.1 的"备份保留/backup.keep/backup-verify.sh"相关内容全部移除。
 
 ### 1.1 上游方案核实修正
 
@@ -66,10 +71,10 @@ flowchart TD
     Settings -.-> Parse
     Settings -.-> Channel
     Ledger --> DB[("SQLite WAL\nmodernc.org/sqlite")]
-    Backup["每日 backup API 快照"] --> DB
+    Snap["数据容灾 = 部署主机 系统级定期快照(D9)"] -.-> DB
 ```
 
-单进程单二进制：`webapi` + `channel` + `inbox worker` + `backup` 同进程运行；所有并发共享一个 `*sql.DB`（WAL 模式，`busy_timeout` 5s）。**无登录状态**：设置变更即时生效（模型客户端与渠道连接器从 `settings` 表热加载，保存后重建实例）。
+单进程单二进制：`webapi` + `channel` + `inbox worker` 同进程运行；所有并发共享一个 `*sql.DB`（WAL 模式，`busy_timeout` 5s）。**无登录状态**：设置变更即时生效（模型客户端与渠道连接器从 `settings` 表热加载，保存后重建实例）。
 
 ---
 
@@ -81,8 +86,8 @@ tallybook/
 │   ├── cmd/tallybook/main.go          # 入口：装配 config→db→ledger→parsing→inbox→webapi
 │   └── internal/
 │       ├── config/                    # 环境变量（仅 DATA_DIR/LISTEN_ADDR/种子值，§10）
-│       ├── db/                        # 打开/WAL/迁移/快照
-│       │   ├── db.go migrate.go backup.go
+│       ├── db/                        # 打开/WAL/迁移
+│       │   ├── db.go migrate.go
 │       │   └── migrations/0001_init.sql …
 │       ├── settings/                  # 运行时配置服务（§10）：读缓存 + 保存失效 + 敏感项打码
 │       ├── ledger/                    # 账本领域服务（无 HTTP/渠道依赖）
@@ -106,7 +111,7 @@ tallybook/
 ├── frontend/                          # React + TS + Vite + Semi Design（无登录页）
 │   └── src/pages/{transactions,overview,settings}/
 ├── scripts/model-probe.py             # 模型探测脚本（已交付）
-├── deploy/                            # Dockerfile compose.yaml backup-verify.sh
+├── deploy/                            # Dockerfile compose.yaml
 ├── docs/
 ├── .env.example / .env(gitignored)    # 本地开发种子值
 └── Makefile                           # migrate-new / test / build / image / run / check
@@ -153,7 +158,7 @@ CREATE TABLE categories (
 CREATE TABLE channel_identities (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   channel TEXT NOT NULL, bot_id TEXT NOT NULL, sender_openid TEXT NOT NULL,
-  bind_code TEXT, bound_at TEXT,
+  bind_code TEXT, bind_code_expires_at TEXT, bound_at TEXT,
   enabled INTEGER NOT NULL DEFAULT 1, ledger_id INTEGER NOT NULL DEFAULT 1,
   UNIQUE(channel, bot_id, sender_openid)
 );
@@ -203,13 +208,13 @@ CREATE INDEX idx_rp_status ON outbound_replies(status, next_retry_at);
 -- 运行时配置（D5：设置页在线管理）
 CREATE TABLE settings (
   key         TEXT PRIMARY KEY,      -- 'llm.base_url' / 'llm.api_key' / ...
-  value       TEXT NOT NULL,         -- 敏感值原样存储（数据目录在 部署主机 本机磁盘，受磁盘权限与备份策略保护）
+  value       TEXT NOT NULL,         -- 敏感值原样存储（数据目录在 部署主机 本机磁盘，受磁盘权限与 部署主机 快照访问控制保护）
   updated_at  TEXT NOT NULL
 );
 -- 键清单：
 --   llm.base_url, llm.api_key, llm.model, llm.effort(off|low|medium|high), llm.timeout_ms
 --   qq.app_id, qq.app_secret, qq.transport(ws|webhook)
---   retention.raw_days, retention.reply_days, backup.keep
+--   retention.raw_days, retention.reply_days
 ```
 
 v1.0 中的 `sessions` 表已删除（D6 无应用登录）。迁移机制：编号 SQL 顺序执行 + `PRAGMA user_version`，启动自动升级，失败拒绝启动。
@@ -226,7 +231,7 @@ QQ WS 收到 C2C_MESSAGE_CREATE
      └─ 幂等键冲突 → 丢弃（平台重推）；连发两条同文 → message_id 不同 → 各自成事件
  inbox worker（单 goroutine）
  └─[事务B] 取最旧 received → 置 processing
-     ├─ 身份未绑定 → 生成一次性绑定码，回执"绑定指引"，事件置 done
+     ├─ 身份未绑定 → 见绑定流程（§7.3）
      ├─ 本地意图命中（查询/撤销/草稿回复）→ 调 ledger/parsing，事务外
      ├─ 其余 → 调模型（事务外，超时默认 15s，重试 ≤2）
      └─[事务C] 单短事务原子提交：transactions / pending_drafts 写入（seq、draft_no 在此分配）
@@ -254,7 +259,7 @@ QQ WS 收到 C2C_MESSAGE_CREATE
 
 | 层 | 职责 | 失败处理 |
 | --- | --- | --- |
-| L1 本地意图（确定性，无模型） | `本月花了多少` 类查询；`撤销 #N`；草稿回复（纯数字 / `#D12 32`）；纯金额补充 | 不命中 → L2 |
+| L1 本地意图（确定性，无模型） | `本月花了多少` 类查询；`撤销 #N`；草稿回复（纯数字 / `#D12 32`）；`绑定 6位码`；纯金额补充 | 不命中 → L2 |
 | L2 本地金额与日期 | 中文数字+小数+元角分；`一共` 合并；`两瓶…3元` 总价歧义检测；相对日期以 `sent_at` 锚定 Asia/Shanghai | 歧义未决 → pending_draft，不进 L3 |
 | L3 云端模型（glm-5.3-flash，`reasoning_effort=low`，可配置） | 结构化意图/条目/证据/澄清 | 超时/空/坏 JSON 重试 ≤2，仍失败 → pending + 网页手记入口 |
 
@@ -277,7 +282,7 @@ QQ WS 收到 C2C_MESSAGE_CREATE
 }
 ```
 
-后端校验（任一不过 → 整批 pending，含已明确条目）：`amount_evidence` 必须是原文连续子串且可被 L2 解析器解析出正分数；direction/txn_date/分类本地锚定与校验；`plan`/`refund_or_transfer`/`out_of_scope` 不入账并按 §3 示例回复；字段类型/枚举不合法视为无效响应走重试；围栏剥离兜底（§1.2）。
+后端校验（任一不过 → 整批 pending，含已明确条目）：`amount_evidence` 必须是原文连续子串且可被 L2 解析器解析出正分数；direction/txn_date/分类本地锚定与校验；`plan`/`refund_or_transfer`/`out_of_scope` 不入账并按上游示例回复；字段类型/枚举不合法视为无效响应走重试；围栏剥离兜底（§1.2）。
 
 ### 6.3 测试用例集（表驱动，进 CI）
 
@@ -304,9 +309,18 @@ type Replier interface { Reply(ctx, InboundEvent, text string) error }
 
 `botgo` WS 接入，intents 订阅 `C2C_MESSAGE_CREATE`；断线指数退避重连（1s→60s）。凭证（AppID/Secret）从 settings 表读取，保存后连接器热重建；收到事件先落库（事务A）再处理。
 
-### 7.3 绑定流程
+### 7.3 绑定流程（D8，方向：网页生码 → QQ 发码给机器人）
 
-首次私聊未绑定 openid → 回复 6 位一次性绑定码（设置页生成，10 分钟有效）→ 用户在网页输入完成绑定 → 后续按 `channel_identities` 放行。
+```
+1. 用户在设置页【生成绑定码】→ 得 6 位一次性码（10 分钟有效，同时仅一个有效码）
+2. 用户用自己的手机 QQ 向机器人私聊发送：绑定 123456
+3. 机器人校验：码存在且未过期 → [事务] 写 channel_identities(channel,bot_id,openid) + 清码
+   → 回执"绑定成功"；码无效/过期 → 回执"绑定码无效或已过期，请在网页重新生成"
+4. 未绑定身份发送非绑定消息 → 不记账，回复绑定指引（含操作步骤，不含码本身）
+```
+
+- 码的生成与校验都在服务端，陌生人无法猜测（6 位、10 分钟、单次）；绑定消息本身也走 [事务A] 幂等落库，重放不会二次绑定。
+- `绑定` 前缀同时用于 L1 意图层，与纯数字草稿回复（金额补充）天然区分。
 
 ### 7.4 Webhook 备用
 
@@ -327,11 +341,11 @@ type Replier interface { Reply(ctx, InboundEvent, text string) error }
 | GET/POST/PUT | `/api/categories` | 分类维护 |
 | GET | `/api/overview` | 渠道健康、最后收消息、待处理数、最近错误 |
 | GET | `/api/drafts` / POST `/api/drafts/{id}/resolve` | 待确认草稿列表 / 补全入账 |
-| GET | `/api/settings` | 运行配置；**敏感项打码**（如 `sk-***H8VK`，只露末 4 位） |
+| GET | `/api/settings` | 运行配置；**敏感项打码**（如 `***H8VK`，只露末 4 位） |
 | PUT | `/api/settings` | 保存配置；secret 字段缺省/空 = 保持不变；保存后热重建模型客户端与渠道连接器 |
 | POST | `/api/settings/test-llm` | 用当前配置发一次真实解析探测，返回延迟与校验结果 |
 | POST | `/api/settings/test-qq` | QQ 凭证连通性测试（获取 token） |
-| POST | `/api/bind-codes` | 生成一次性绑定码 |
+| POST | `/api/bind-codes` | 生成一次性绑定码（10 分钟有效） |
 | POST | `/api/parse-try` | 解析试金石（不写库） |
 | GET | `/healthz`（进程+DB）/ `/readyz`（含 QQ 状态） | 健康检查，建议仅内网可达 |
 
@@ -339,39 +353,39 @@ type Replier interface { Reply(ctx, InboundEvent, text string) error }
 
 ## 9. 前端（React + TS + Vite + Semi Design，无登录页）
 
-三页路由（移动优先）：
+三页路由（移动优先，暗色跟随系统）：
 - **流水**：月切换、收支列表、撤销、编辑抽屉、筛选、CSV 导出。
 - **月度概览**：收支结余三卡 + CSS 分类占比条形。
-- **设置**（D5/D6 落点）：
+- **设置**（D5/D6/D8 落点）：
   - 模型服务：Base URL、API Key（打码显示，留空不改）、模型名、思考强度（off/low/medium/high）、超时、【测试连接】；
-  - QQ 渠道：AppID、AppSecret（同上）、接入方式、【测试连接】、绑定码管理；
+  - QQ 渠道：AppID、AppSecret（同上）、接入方式、【测试连接】、【生成绑定码】（显示码 + 操作指引"用 QQ 发送：绑定 XXXXXX"）；
   - 分类管理；
-  - 数据与保留：原文/回执保留天数、备份份数、快照状态与下载；
+  - 数据保留：原文/回执保留天数；
   - 运行状态：QQ 连接状态、最后收消息时间、待处理事件/草稿/回执数、最近错误。
 
 构建产物 `go:embed`；SPA fallback；`/api` 同域经 反向代理 统一 HTTPS + 认证。
 
 ---
 
-## 10. 配置与密钥（D5/D6 重构）
+## 10. 配置与密钥（D5/D6）
 
 **运行时配置（settings 表，设置页在线改，保存即热生效）**：
 
 | 键 | 默认 | 说明 |
 | --- | --- | --- |
 | `llm.base_url` | — | OpenAI 兼容端点（当前 `https://llm.example.com/v1`） |
-| `llm.api_key` | — | 打码返回 `sk-***` + 末 4 位；PUT 缺省不改 |
+| `llm.api_key` | — | 打码返回 `***` + 末 4 位；PUT 缺省不改 |
 | `llm.model` | — | 当前 `glm-5.3-flash` |
 | `llm.effort` | `low` | `off`→`thinking:{type:disabled}`，`low/medium/high`→`reasoning_effort` |
 | `llm.timeout_ms` | 15000 | 单次解析超时 |
 | `qq.app_id` / `qq.app_secret` / `qq.transport` | — | 同规则打码 |
-| `retention.raw_days` / `retention.reply_days` / `backup.keep` | 14 / 7 / 7 | 清理任务按此执行 |
+| `retention.raw_days` / `retention.reply_days` | 14 / 7 | 清理任务按此执行（仅清理原文与回执记录，非备份） |
 
 **环境变量（仅进程级 + 首次启动种子值；种子只在对应 settings 键不存在时写入，之后以设置页为准）**：
 
 | 变量 | 必填 | 说明 |
 | --- | --- | --- |
-| `DATA_DIR` | 是 | SQLite + 快照目录（容器内 `/data`，卷挂载） |
+| `DATA_DIR` | 是 | SQLite 数据目录（容器内 `/data`，卷挂载；须位于 部署主机 快照策略覆盖范围） |
 | `LISTEN_ADDR` | 否 | 默认 `:8080`，**仅内网/容器网络可达** |
 | `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` / `LLM_EFFORT` | 否 | 首启种子；本地开发放 gitignored `.env` |
 | `QQ_APP_ID` / `QQ_APP_SECRET` | 否 | 首启种子 |
@@ -383,7 +397,7 @@ type Replier interface { Reply(ctx, InboundEvent, text string) error }
 
 ## 11. 部署（部署主机 x86_64）
 
-多阶段 Dockerfile：`node:24-slim` 构建前端 → `golang:1.24-alpine` `CGO_ENABLED=0 GOARCH=amd64` 编译（embed 前端 + `time/tzdata`）→ `distroless/static-debian12:nonroot`，目标 < 30MB。
+多阶段 Dockerfile：`node:24-slim` 构建前端 → `golang:1.27-alpine` `CGO_ENABLED=0 GOARCH=amd64` 编译（embed 前端 + `time/tzdata`）→ `distroless/static-debian12:nonroot`，目标 < 30MB。
 
 compose 单服务：volume 挂 `DATA_DIR`、日志轮转 10mb×3、nonroot、HEALTHCHECK `/healthz`。
 
@@ -392,9 +406,9 @@ compose 单服务：volume 挂 `DATA_DIR`、日志轮转 10mb×3、nonroot、HEA
 - `/qq/callback`（若启用 Webhook）→ **豁免认证**独立发布，由 ed25519 验签保护；
 - 容器端口不得直接发布到公网，应用自身无第二道认证，这是明确的安全边界（§13）。
 
-部署后核对清单：数据目录 nonroot 读写、空闲内存、日志轮转、快照产出、`backup-verify.sh` 恢复校验、镜像/二进制大小记录。
+**数据容灾（D9）**：应用不内置备份任务。`DATA_DIR`（SQLite 主库 + WAL）必须放在部署主机 快照策略覆盖的目录内，由 部署主机 定期快照兜底；部署核对清单包含"数据目录在快照覆盖范围内"检查。SQLite WAL 模式下快照可能捕到半写状态，部署主机 快照作为容灾手段可接受（丢失窗口 = 快照间隔）；如需强一致快照，二期可加手动触发的 backup 按钮。
 
-备份：每日 03:30 SQLite Online Backup API 快照，保留 7 份（`backup.keep` 可改）；`deploy/backup-verify.sh` 定期 restore + 完整性检查 + 行数对账。**备份含密钥**，备份目录权限需与数据目录同级管控。
+部署后核对清单：数据目录 nonroot 读写且在快照覆盖范围内、空闲内存、日志轮转、镜像/二进制大小记录、外网直连 8080 不可达。
 
 ---
 
@@ -411,7 +425,7 @@ compose 单服务：volume 挂 `DATA_DIR`、日志轮转 10mb×3、nonroot、HEA
 3. CSRF 纵深防御：变更类 API 校验浏览器自动携带的 `Sec-Fetch-Site: same-origin`（缺失时拒绝写操作），弥补无 session token 的空缺。
 4. 敏感配置打码：settings GET 对 `api_key`/`app_secret` 只露末 4 位；PUT 缺省不改；日志与错误信息不含密钥。
 5. SQL 全参数化；回执纯文本转义；CSV 导出走同一路由（反代认证保护）。
-6. DB 与备份文件含密钥原文：数据目录与备份目录权限在 部署主机 侧收紧（doc 部署核对项）；如需更高保障，二期可加 env 主密钥对称加密 settings 值。
+6. DB 文件含密钥原文：数据目录权限在 部署主机 侧收紧，部署主机 快照的访问权限同样需管控（doc 部署核对项）；如需更高保障，二期可加 env 主密钥对称加密 settings 值。
 
 ---
 
@@ -419,8 +433,8 @@ compose 单服务：volume 挂 `DATA_DIR`、日志轮转 10mb×3、nonroot、HEA
 
 | 阶段 | 内容 | 完成条件 | 前置 |
 | --- | --- | --- | --- |
-| M0（0.5d） | Go 环境、骨架、迁移框架、Makefile、`.env` 种子 | `make check` 绿 | D3 已确认 |
-| M1（2-3d） | 基础账本 + API + 三页网页（含设置页/配置热更新） + 备份 | 手机新增/编辑/撤销；统计=导出；快照可恢复；改模型配置即时生效且 Key 打码 | 无 |
+| M0（0.5d） | Go 环境、骨架、迁移框架、Makefile、`.env` 种子 | `make check` 绿 | 已动工 |
+| M1（2-3d） | 基础账本 + API + 三页网页（含设置页/配置热更新） | 手机新增/编辑/撤销；统计=导出；改模型配置即时生效且 Key 打码 | 无 |
 | M2（2-3d） | 解析引擎 + 全量测试 + 试金石页 | §6.3 全部用例通过；歧义零误写；glm-5.3-flash 真连回归（probe 脚本） | 无（D2 已定） |
 | M3（1-2d） | QQ 闭环：WS、绑定、队列、回执、恢复 | 真机一句入账回编号；同事件重放只记一次；同文两条各记一笔；重启恢复 | 用户提供沙箱机器人凭证（设置页录入） |
 | M3.5 | Webhook 验签器（默认不挂路由） | 代码+单测通过 | — |
@@ -431,16 +445,18 @@ compose 单服务：volume 挂 `DATA_DIR`、日志轮转 10mb×3、nonroot、HEA
 
 | # | 事项 | 阻塞范围 |
 | --- | --- | --- |
-| 1 | QQ 沙箱机器人 AppID/Secret（拿到后直接在设置页录入即可，无需发我环境配置） | M3 真机联调 |
-| 2 | 反向代理 认证方式与路由规则（basic auth/表单；`/qq/callback` 豁免规则）确认 | M4 部署 |
-| 3 | 部署主机 持久化路径与 对外访问方式 | M4 |
+| ~~1~~ | ~~仓库远端确认~~ **已确认：GitHub**（origin `github.com/TeemoSun/tallybook`） | — |
+| 2 | QQ 沙箱机器人 AppID/Secret（拿到后直接在设置页录入即可） | M3 真机联调（建议近两天注册，可能有审核等待） |
+| 3 | 反向代理 认证方式与路由规则（basic auth/表单；`/qq/callback` 豁免规则）确认 | M4 部署 |
+| 4 | 部署主机 持久化路径（确认在快照策略覆盖范围内）与 对外访问方式 | M4 |
 
 ## 16. 风险
 
 | 风险 | 应对 |
 | --- | --- |
 | 应用无第二道认证，反代误配即全暴露 | 部署核对清单含"外网直连 8080 必须不可达"检查；`Sec-Fetch-Site` 校验兜底 CSRF |
-| settings 明文存密钥 | 部署主机 磁盘/备份目录权限管控；二期可选 env 主密钥加密 |
+| settings 明文存密钥 | 部署主机 数据目录与快照访问权限管控；二期可选 env 主密钥加密 |
+| 仅靠 部署主机 快照容灾，快照间隔内数据可能丢失 | 用户已确认接受（D9）；二期可加手动 backup 按钮 |
 | QQ 后台关 WS 或加出口 IP 白名单 | 阶段一真机验证；Webhook 备用实现备好；极端情况公网轻量入口暂存 + 部署主机 出站领取 |
 | 被动回复 60 分钟窗口 | 重试总窗 55min，超窗 `dropped_window` 网页可见 |
 | 模型输出不稳定 | 后端不信模型金额/日期/方向；校验失败整批 pending；设置页可即时换模型/强度 |
