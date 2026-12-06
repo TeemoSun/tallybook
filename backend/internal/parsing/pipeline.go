@@ -15,20 +15,20 @@ import (
 // Draft 是管线对一条消息的最终裁决，由调用方（webapi 试金石 / inbox worker）消费。
 type Draft struct {
 	// Kind = record：Entries 可入账（CreateDraft 后由调用方提交 ledger）
-	Kind      string // record | clarify | plan | refund_or_transfer | out_of_scope | query | void | bind | reply
-	Entries   []Entry
-	TotalOf   []string // 合计条目的分项备注
-	Clarify   string   // Kind=clarify 的追问文本
-	ReplyText string   // 建议回执文本（记账成功/澄清/提示）
+	Kind      string   `json:"kind"` // record | clarify | plan | refund_or_transfer | out_of_scope | query | void | bind | reply
+	Entries   []Entry  `json:"entries,omitempty"`
+	TotalOf   []string `json:"total_of,omitempty"` // 合计条目的分项备注
+	Clarify   string   `json:"clarify,omitempty"`  // Kind=clarify 的追问文本
+	ReplyText string   `json:"reply_text"`         // 建议回执文本（记账成功/澄清/提示）
 	// query 结果
-	Month      string
-	StatsReply string
+	Month      string `json:"month,omitempty"`
+	StatsReply string `json:"stats_reply,omitempty"`
 	// void / reply 引用
-	Seq     int64
-	DraftNo int64
-	Amount  string
+	Seq     int64  `json:"seq,omitempty"`
+	DraftNo int64  `json:"draft_no,omitempty"`
+	Amount  string `json:"amount,omitempty"`
 	// ModelErr=true 表示模型调用失败转待确认（区别于真实歧义）
-	ModelErr bool
+	ModelErr bool `json:"model_err,omitempty"`
 }
 
 // NowTextFunc 返回当前业务时间文本（'YYYY-MM-DD HH:MM'），供提示词与锚定使用。

@@ -46,6 +46,10 @@ func NewRouter(store *settings.Store, ledgerSvc *ledger.Service) http.Handler {
 		writeErr(w, http.StatusNotFound, "接口不存在")
 	})
 
+	// 解析试金石与模型测试（M2）
+	mux.HandleFunc("POST /api/parse-try", d.handleParseTry)
+	mux.HandleFunc("POST /api/settings/test-llm", d.handleTestLLM)
+
 	// 前端静态资源 + SPA fallback（go:embed）。
 	// 不带方法限定，让 /api/ 前缀路由（更具体）自然优先。
 	mux.Handle("/", web.Handler())
@@ -71,10 +75,13 @@ func (d *Deps) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
+	// 拒绝把 secret 键保存为字面占位（如打码值回传）
 	if err := d.Settings.Update(body); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	// 模型客户端热更新
+	ReplaceClient(BuildClientFromSettings(d.Settings.Get))
 	writeJSON(w, http.StatusOK, map[string]any{"items": d.Settings.View()})
 }
 

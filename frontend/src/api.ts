@@ -67,6 +67,12 @@ export const api = {
   updateSettings(patch: Record<string, string>): Promise<{ items: SettingsItem[] }> {
     return request('/api/settings', { method: 'PUT', body: JSON.stringify(patch) })
   },
+  parseTry(text: string): Promise<Record<string, unknown>> {
+    return request('/api/parse-try', { method: 'POST', body: JSON.stringify({ text }) })
+  },
+  testLLM(): Promise<{ ok: boolean; latency_ms?: number; intent?: string; items?: number; error?: string }> {
+    return request('/api/settings/test-llm', { method: 'POST' })
+  },
 }
 
 export function centsToYuan(cents: number): string {

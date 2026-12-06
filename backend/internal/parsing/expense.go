@@ -10,16 +10,16 @@ import (
 
 // Entry 是 L2 从一条消息中拆出的记账条目（金额已解析为分）。
 type Entry struct {
-	AmountCents  int64
-	Direction    string // income | expense（unknown 表示无法确定）
-	CategoryHint string
-	PaymentHint  string
-	Note         string
-	Evidence     string // 金额原文片段
-	HasDate      bool
-	Date         string
-	HasTime      bool
-	Time         string
+	AmountCents  int64  `json:"amount_cents"`
+	Direction    string `json:"direction"` // income | expense（unknown 表示无法确定）
+	CategoryHint string `json:"category_hint,omitempty"`
+	PaymentHint  string `json:"payment_hint,omitempty"`
+	Note         string `json:"note,omitempty"`
+	Evidence     string `json:"evidence,omitempty"` // 金额原文片段
+	HasDate      bool   `json:"-"`
+	Date         string `json:"date,omitempty"`
+	HasTime      bool   `json:"-"`
+	Time         string `json:"time,omitempty"`
 }
 
 // Expense 是 L2 对整条消息的解析结果。
@@ -99,11 +99,13 @@ func ParseExpense(text string, nowText string) Expense {
 
 	if len(amounts) == 1 {
 		// 单笔；先检查数量歧义（如「两瓶水 3元」）
+		// 总价还是单价有歧义 → 澄清
 		if q := reCountUnits.FindStringSubmatch(remainder); q != nil && !strings.Contains(remainder, "单价") {
 			qty := quantityToNumber(q[1])
 			if qty > 1 {
-				// 总价还是单价有歧义 → 澄清
-				return Expense{Clarify: fmt.Sprintf("%s%s是总价，还是每%s %s 元？", q[1], q[2], q[2], amounts[0].raw)}
+				amountPlain := strings.TrimSuffix(amounts[0].raw, "元")
+				amountPlain = strings.TrimSuffix(amountPlain, "块")
+				return Expense{Clarify: fmt.Sprintf("%s%s是总价，还是每%s %s 元？", q[1], q[2], q[2], amountPlain)}
 			}
 		}
 		cents, err := ParseAmountCents(amounts[0].raw)

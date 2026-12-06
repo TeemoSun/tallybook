@@ -65,7 +65,10 @@ func run() error {
 	// 网页与渠道共用同一账本服务。
 	ledgerSvc := ledger.New(database)
 
-	// TODO(M2): 解析管线；TODO(M3): 渠道连接器与后台 worker。
+	// 模型客户端：启动时从 settings 构建，设置保存后热替换。
+	webapi.ReplaceClient(webapi.BuildClientFromSettings(store.Get))
+
+	// TODO(M3): 渠道连接器与后台 worker。
 	mux := webapi.NewRouter(store, ledgerSvc)
 
 	srv := &http.Server{

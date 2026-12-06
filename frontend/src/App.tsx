@@ -524,6 +524,23 @@ function OverviewPage() {
 /* ---------------- 设置页 ---------------- */
 
 function SettingsPage() {
+  const [tryText, setTryText] = useState('')
+  const [tryResult, setTryResult] = useState('')
+  const [trying, setTrying] = useState(false)
+
+  async function runTry() {
+    setTrying(true)
+    setTryResult('')
+    try {
+      const d = await api.parseTry(tryText)
+      setTryResult(JSON.stringify(d, null, 1).replace(/\n\s*/g, ' '))
+    } catch (e) {
+      setTryResult(`错误：${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      setTrying(false)
+    }
+  }
+
   return (
     <main className="page">
       <h1 className="large-title">设置</h1>
@@ -531,6 +548,28 @@ function SettingsPage() {
       <QQSettings />
       <CategorySettings />
       <RetentionSettings />
+      <h2 style={{ fontSize: 17, fontWeight: 600, margin: '6px 2px 10px' }}>解析试金石</h2>
+      <div className="group" style={{ padding: '12px 16px' }}>
+        <div className="field">
+          <div className="field-label">输入一句记账文本，查看解析裁决（不写库）</div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <Input
+              value={tryText}
+              onChange={(e) => setTryText(e.target.value)}
+              placeholder="如：昨天买了双鞋 329，支付宝"
+            />
+            <button
+              className="primary-btn"
+              style={{ width: 'auto', padding: '0 20px', marginTop: 0 }}
+              disabled={trying || !tryText.trim()}
+              onClick={() => void runTry()}
+            >
+              {trying ? '…' : '解析'}
+            </button>
+          </div>
+        </div>
+        {tryResult && <div className="note" style={{ padding: 0, wordBreak: 'break-all' }}>{tryResult}</div>}
+      </div>
       <p className="note" style={{ marginBottom: 24 }}>
         认证由反向代理负责；此页面无需登录。修改保存后立即生效。
       </p>
@@ -548,7 +587,41 @@ const llmKeys = [
 
 function LlmSettings() {
   const g = useSettingsGroup(llmKeys.map((k) => k.key))
-  return <SettingsGroup title="模型解析" keys={llmKeys} g={g} />
+  const [testing, setTesting] = useState(false)
+  const [testResult, setTestResult] = useState('')
+
+  async function runTest() {
+    setTesting(true)
+    setTestResult('')
+    try {
+      const r = await api.testLLM()
+      if (r.ok) {
+        setTestResult(`连接正常 ✓ ${r.latency_ms}ms，intent=${r.intent}，${r.items} 条`)
+      } else {
+        setTestResult(`失败：${r.error}`)
+      }
+    } catch (e) {
+      setTestResult(`失败：${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      setTesting(false)
+    }
+  }
+
+  return (
+    <>
+      <SettingsGroup title="模型解析" keys={llmKeys} g={g} />
+      <div style={{ display: 'flex', gap: 10, margin: '-10px 2px 18px' }}>
+        <button
+          style={{ color: 'var(--blue-text)', fontSize: 15, minHeight: 44 }}
+          disabled={testing}
+          onClick={() => void runTest()}
+        >
+          {testing ? '测试中…' : '测试连接'}
+        </button>
+        {testResult && <span style={{ fontSize: 13, color: 'var(--label-secondary)', alignSelf: 'center' }}>{testResult}</span>}
+      </div>
+    </>
+  )
 }
 
 const qqKeys = [
