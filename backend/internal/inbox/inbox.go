@@ -196,27 +196,72 @@ func (s *Store) handleEvent(ctx context.Context, eventID int64, text, sender, ct
 		}
 		replyText = fmt.Sprintf("已记账 %s（%s）", strings.Join(replyIDs, " "), draft.ReplyText)
 		// 入账后清掉 open 草稿关联（若这条是对 #D 草稿的金额补充）——首版简化：不自动关草稿
-		commitReplyAndDone(tx, eventID, replyText, now)
+		if err := commitReplyAndDone(tx, eventID, replyText, now); err != nil {
+			tx.Rollback()
+			s.retryOrFail(eventID, retries, err.Error())
+			return
+		}
 
 	case "clarify", "plan", "refund_or_transfer", "out_of_scope":
 		// 非入账裁决：文本回执；clarify 同时保留待确认草稿
 		if draft.Kind == "clarify" {
 			saveDraft(tx, eventID, text, draft, now)
 		}
-		commitReplyAndDone(tx, eventID, replyText, now)
+		if err := commitReplyAndDone(tx, eventID, replyText, now); err != nil {
+			tx.Rollback()
+			s.retryOrFail(eventID, retries, err.Error())
+			return
+		}
 
 	case "query":
 		commitReplyAndDone(tx, eventID, draft.StatsReply, now)
 
 	case "void":
-		// 撤销走 ledger（验证归属与状态）
-		txn, err := s.ledger.GetTxBySeq(draft.Seq)
-		if err != nil {
-			commitReplyAndDone(tx, eventID, fmt.Sprintf("没有找到 #%d 这笔流水，请在网页核对。", draft.Seq), now)
-		} else if err := s.ledger.VoidTx(txn.ID); err != nil {
-			commitReplyAndDone(tx, eventID, fmt.Sprintf("撤销 #%d 失败：%v", draft.Seq, err), now)
-		} else {
-			commitReplyAndDone(tx, eventID, fmt.Sprintf("已撤销 #%d，统计已更新。", draft.Seq), now)
+		// 撤销在事务C 内直接执行：ledger 方法走同一 *sql.DB（MaxOpenConns=1），
+		// 事务持有期间再查询会永久死锁。
+		var status string
+		err := tx.QueryRowContext(ctx,
+			`SELECT status FROM transactions WHERE seq = ?`, draft.Seq,
+		).Scan(&status)
+		switch {
+		case err == sql.ErrNoRows:
+			if err := commitReplyAndDone(tx, eventID, fmt.Sprintf("没有找到 #%d 这笔流水，请在网页核对。", draft.Seq), now); err != nil {
+				tx.Rollback()
+				s.retryOrFail(eventID, retries, err.Error())
+				return
+			}
+		case err != nil:
+			tx.Rollback()
+			s.retryOrFail(eventID, retries, "撤销查询失败")
+			return
+		case status == string(ledger.Void):
+			if err := commitReplyAndDone(tx, eventID, fmt.Sprintf("#%d 已经撤销过了。", draft.Seq), now); err != nil {
+				tx.Rollback()
+				s.retryOrFail(eventID, retries, err.Error())
+				return
+			}
+		default:
+			res, err := tx.ExecContext(ctx,
+				`UPDATE transactions SET status='void', voided_at=?, updated_at=? WHERE seq=? AND status='active'`,
+				now, now, draft.Seq)
+			if err != nil {
+				tx.Rollback()
+				s.retryOrFail(eventID, retries, "撤销失败")
+				return
+			}
+			if n, _ := res.RowsAffected(); n == 0 {
+				if err := commitReplyAndDone(tx, eventID, fmt.Sprintf("撤销 #%d 失败，请稍后重试。", draft.Seq), now); err != nil {
+					tx.Rollback()
+					s.retryOrFail(eventID, retries, err.Error())
+					return
+				}
+			} else {
+				if err := commitReplyAndDone(tx, eventID, fmt.Sprintf("已撤销 #%d，统计已更新。", draft.Seq), now); err != nil {
+					tx.Rollback()
+					s.retryOrFail(eventID, retries, err.Error())
+					return
+				}
+			}
 		}
 
 	case "bind":
@@ -228,7 +273,11 @@ func (s *Store) handleEvent(ctx context.Context, eventID int64, text, sender, ct
 		commitReplyAndDone(tx, eventID, "金额补充请在网页「待确认」卡片中完成，保持编号一致。", now)
 
 	default:
-		commitReplyAndDone(tx, eventID, replyText, now)
+		if err := commitReplyAndDone(tx, eventID, replyText, now); err != nil {
+			tx.Rollback()
+			s.retryOrFail(eventID, retries, err.Error())
+			return
+		}
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -237,17 +286,18 @@ func (s *Store) handleEvent(ctx context.Context, eventID int64, text, sender, ct
 }
 
 // commitReplyAndDone 在事务C内：回执入队 + 事件 done。
-func commitReplyAndDone(tx *sql.Tx, eventID int64, replyText, now string) {
+// 失败必须让调用方回滚重试：吞掉错误 = 回执永久丢失。
+func commitReplyAndDone(tx *sql.Tx, eventID int64, replyText, now string) error {
 	if _, err := tx.Exec(
 		`INSERT INTO outbound_replies (inbound_event_id, content, status, attempts, created_at)
 		 VALUES (?, ?, 'queued', 0, ?)`, eventID, replyText, now,
 	); err != nil {
-		log.Printf("inbox: 回执入队失败 ev=%d: %v", eventID, err)
-		return
+		return fmt.Errorf("回执入队失败 ev=%d: %w", eventID, err)
 	}
 	if _, err := tx.Exec(`UPDATE inbound_events SET status='done' WHERE id=?`, eventID); err != nil {
-		log.Printf("inbox: 事件置done失败 ev=%d: %v", eventID, err)
+		return fmt.Errorf("事件置done失败 ev=%d: %w", eventID, err)
 	}
+	return nil
 }
 
 // saveDraft 保存待确认草稿（事务C内）。

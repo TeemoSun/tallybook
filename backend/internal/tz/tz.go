@@ -42,31 +42,10 @@ func ValidDate(s string) bool {
 	return err == nil
 }
 
-// ValidTime 检查 'HH:MM' 形态。
+// ValidTime 检查 'HH:MM' 形态（严格解析，拒绝 2a:30 等脏值）。
 func ValidTime(s string) bool {
-	if len(s) != 5 || s[2] != ':' {
-		return false
-	}
-	h, m := s[0:2], s[3:5]
-	hn, err1 := fmt.Sscanf(h, "%d", new(int))
-	mn, err2 := fmt.Sscanf(m, "%d", new(int))
-	if err1 != nil || err2 != nil || hn != 1 || mn != 1 {
-		return false
-	}
-	hh, _ := strconvAtoi(h)
-	mm, _ := strconvAtoi(m)
-	return hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59
-}
-
-func strconvAtoi(s string) (int, error) {
-	n := 0
-	for _, c := range s {
-		if c < '0' || c > '9' {
-			return 0, fmt.Errorf("non-digit")
-		}
-		n = n*10 + int(c-'0')
-	}
-	return n, nil
+	_, err := time.ParseInLocation("15:04", s, Location)
+	return err == nil
 }
 
 // MonthBounds 解析 'YYYY-MM'，返回 [首日, 次月首日) 区间（用于 SQL 范围查询）。
