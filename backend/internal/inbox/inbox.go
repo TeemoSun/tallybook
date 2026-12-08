@@ -161,20 +161,21 @@ func (s *Store) handleEvent(ctx context.Context, eventID int64, text, sender, ct
 
 	switch draft.Kind {
 	case "record":
-		var replyIDs []string
+		var added []addedTx
 		batchID := ""
 		if len(draft.Entries) > 1 {
 			batchID = fmt.Sprintf("ev-%d", eventID)
 		}
+		today := tz.TodayString()
 		for i, e := range draft.Entries {
-			catID, err := s.categoryID(tx, e.Direction, e.CategoryHint)
+			catID, catName, err := s.categoryID(tx, e.Direction, e.CategoryHint)
 			if err != nil {
 				tx.Rollback()
 				s.retryOrFail(eventID, retries, "分类查询失败")
 				return
 			}
 			// 日期/时刻：优先显式表达，否则消息时间（本地日期；时刻仅有显式表达时记录）
-			txnDate := tz.DateString(time.Now())
+			txnDate := today
 			var txnTime string
 			if e.Date != "" {
 				txnDate = e.Date
@@ -203,10 +204,9 @@ func (s *Store) handleEvent(ctx context.Context, eventID int64, text, sender, ct
 				s.retryOrFail(eventID, retries, err.Error())
 				return
 			}
-			replyIDs = append(replyIDs, fmt.Sprintf("#%d", seq))
+			added = append(added, addedTx{seq: seq, note: e.Note, cat: catName, cents: e.AmountCents, date: txnDate, income: e.Direction == "income"})
 		}
-		replyText = fmt.Sprintf("已记账 %s（%s）", strings.Join(replyIDs, " "), draft.ReplyText)
-		// 入账后清掉 open 草稿关联（若这条是对 #D 草稿的金额补充）——首版简化：不自动关草稿
+		replyText = composeRecordReply(added, today)
 		if err := commitReplyAndDone(tx, eventID, replyText, now); err != nil {
 			tx.Rollback()
 			s.retryOrFail(eventID, retries, err.Error())
@@ -328,24 +328,77 @@ func saveDraft(tx *sql.Tx, eventID int64, rawText string, draft parsing.Draft, n
 	}
 }
 
-// categoryID 把分类提示转为 id（不存在则 NULL=待分类）。
-func (s *Store) categoryID(tx *sql.Tx, direction, hint string) (any, error) {
+// categoryID 把分类提示转为 id 与名称（不存在则 NULL=待分类）。
+// 方向严格匹配：防止 income 流水挂到 expense 分类（与 ledger.validateCategory 同语义）。
+func (s *Store) categoryID(tx *sql.Tx, direction, hint string) (any, string, error) {
 	if hint == "" {
-		return nil, nil
+		return nil, "", nil
 	}
 	var id int64
-	// 方向严格匹配：防止 income 流水挂到 expense 分类（与 ledger.validateCategory 同语义）
+	var name string
 	err := tx.QueryRow(
-		`SELECT id FROM categories WHERE name=? AND enabled=1 AND direction=? LIMIT 1`,
+		`SELECT id, name FROM categories WHERE name=? AND enabled=1 AND direction=? LIMIT 1`,
 		hint, direction,
-	).Scan(&id)
+	).Scan(&id, &name)
 	if err == sql.ErrNoRows {
-		return nil, nil // 归待分类
+		return nil, "", nil // 归待分类
 	}
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return id, nil
+	return id, name, nil
+}
+
+// addedTx 是回执组装所需的入账摘要。
+type addedTx struct {
+	seq    int64
+	note   string
+	cat    string
+	cents  int64
+	date   string
+	income bool
+}
+
+// composeRecordReply 生成简洁清晰的入账回执：编号+事项+金额（分类），跨日带日期；
+// 撤销提示一行收尾，不再嵌套括号（用户反馈优化）。
+func composeRecordReply(added []addedTx, today string) string {
+	item := func(a addedTx) string {
+		name := a.note
+		if name == "" {
+			name = a.cat
+		}
+		amt := ledger.FormatCents(a.cents)
+		if a.income {
+			amt = "+" + amt
+		}
+		var b strings.Builder
+		fmt.Fprintf(&b, "#%d ", a.seq)
+		if name != "" && name != "待分类" {
+			fmt.Fprintf(&b, "%s ", name)
+		}
+		fmt.Fprintf(&b, "%s 元", amt)
+		if a.cat != "" && a.cat != "待分类" {
+			fmt.Fprintf(&b, "（%s）", a.cat)
+		}
+		if a.date != "" && a.date != today {
+			if t, err := tz.ParseDate(a.date); err == nil {
+				fmt.Fprintf(&b, "，%d月%d日", int(t.Month()), t.Day())
+			}
+		}
+		return b.String()
+	}
+	var b strings.Builder
+	if len(added) == 1 {
+		fmt.Fprintf(&b, "已记账 %s", item(added[0]))
+		fmt.Fprintf(&b, "\n回复「撤销 #%d」可撤销", added[0].seq)
+	} else {
+		fmt.Fprintf(&b, "已记账 %d 笔：", len(added))
+		for _, a := range added {
+			fmt.Fprintf(&b, "\n%s", item(a))
+		}
+		fmt.Fprintf(&b, "\n逐笔回复「撤销 #编号」可撤销")
+	}
+	return b.String()
 }
 
 // retryOrFail 解析失败退避重试（10s/60s）；≥3 置 failed（网页可见）。

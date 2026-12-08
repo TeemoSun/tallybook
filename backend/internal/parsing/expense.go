@@ -265,16 +265,64 @@ func stripAmountTokens(s string, tokens []amountToken) string {
 	return StripSpans(s, spans...)
 }
 
-var rePunct = regexp.MustCompile(`^[，。、,.\s]+|[，。、,.\s]+$`)
+var rePunct = regexp.MustCompile(`[，。、！？,!?]`)
 
+var (
+	// 指令性短语（你记一下/帮我记账…）
+	reInstruct = regexp.MustCompile(`(帮我|麻烦|请你?|你|请)?(记一下|记个账|记一笔|记下来|记账|入账|登记)(一下|哈|吧)?`)
+	// 句首填充词（我/刚刚/刚才…）
+	reHeadFiller = regexp.MustCompile(`^(我|刚刚|刚|刚才|今天|昨天|前天|那天)+`)
+	// 句首动词框架（买了个/吃了顿/叫了…）
+	reHeadVerb = regexp.MustCompile(`^(买了?|吃了?|喝了?|点了?|花了?|付了?|用了?|叫了?|下单|买|吃|喝|点|花|付|用|叫)了?[顿个只杯瓶份条双套]?`)
+	// 句尾填充（花了/一共/的钱…）
+	reTailFiller = regexp.MustCompile(`(一共|总共|合计|共计|(花了?|付了?|用了?|买了?|吃了?|喝了?|点了?)钱?|的钱|费用|开销)+$`)
+)
+
+// cleanupNote 把原文剩余部分洗成简短事项名：剥掉指令短语、句首填充与动词框架、
+// 句尾填充；多片段用「·」连接（如 夜宵·七星天），最多两段、最长 16 字。
 func cleanupNote(s string) string {
-	s = rePunct.ReplaceAllString(strings.TrimSpace(s), "")
-	s = strings.ReplaceAll(s, "买了", "")
-	s = strings.ReplaceAll(s, "买了双", "买")
-	if len([]rune(s)) > 30 {
-		s = string([]rune(s)[:30])
+	s = strings.TrimSpace(s)
+	s = reInstruct.ReplaceAllString(s, "")
+	s = rePunct.ReplaceAllString(s, " ")
+	fields := strings.Fields(s)
+	clean := func(x string) string {
+		x = strings.TrimSpace(x)
+		x = reHeadFiller.ReplaceAllString(x, "")
+		for i := 0; i < 3; i++ {
+			t := strings.TrimSpace(reHeadVerb.ReplaceAllString(x, ""))
+			if t == x {
+				break
+			}
+			x = t
+		}
+		for i := 0; i < 3; i++ {
+			t := strings.TrimSpace(reTailFiller.ReplaceAllString(x, ""))
+			if t == x || t == "" {
+				break
+			}
+			x = t
+		}
+		return strings.TrimSpace(x)
 	}
-	return s
+	var parts []string
+	for i, f := range fields {
+		if i > 1 {
+			break // 最多取两个片段
+		}
+		c := clean(f)
+		if c != "" && (len(parts) == 0 || parts[len(parts)-1] != c) {
+			parts = append(parts, c)
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	out := strings.Join(parts, "·")
+	r := []rune(out)
+	if len(r) > 16 {
+		out = string(r[:16])
+	}
+	return out
 }
 
 func detectDirection(s string) string {
@@ -291,7 +339,8 @@ var categoryHints = []struct {
 	{regexp.MustCompile(`午饭|晚饭|早饭|早餐|午餐|晚餐|吃饭|饭|餐|咖啡|奶茶|早点|夜宵|外卖`), "餐饮"},
 	{regexp.MustCompile(`打车|出租|地铁|公交|加油|停车|高铁|火车|机票|车费|网约车`), "交通"},
 	{regexp.MustCompile(`鞋|衣服|裤子|袜子|包|购物|买|超市|淘宝|京东|拼多多`), "购物"},
-	{regexp.MustCompile(`房租|水电|物业|燃气|网费|话费|宽带|充电`), "居住"},
+	{regexp.MustCompile(`房租|水电|物业|燃气|网费|宽带|充电`), "居住"},
+	{regexp.MustCompile(`话费|流量|通讯|手机充值`), "通讯"},
 	{regexp.MustCompile(`电影|游戏|演出|旅游|旅行|酒店|KTV|健身|娱乐`), "娱乐"},
 	{regexp.MustCompile(`药|医院|看病|挂号|体检|医疗`), "医疗"},
 	{regexp.MustCompile(`纸|水|洗发水|牙膏|日用|洗衣|家务`), "日用"},

@@ -22,16 +22,16 @@ func TestMigrateCreatesSchemaAndSeeds(t *testing.T) {
 	if err := database.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		t.Fatalf("read user_version: %v", err)
 	}
-	if version != 5 {
-		t.Fatalf("user_version = %d, want 5", version)
+	if version != 6 {
+		t.Fatalf("user_version = %d, want 6", version)
 	}
 
 	var categories int
 	if err := database.QueryRow("SELECT COUNT(*) FROM categories").Scan(&categories); err != nil {
 		t.Fatalf("count categories: %v", err)
 	}
-	if categories != 11 {
-		t.Fatalf("seeded categories = %d, want 11", categories)
+	if categories != 12 {
+		t.Fatalf("seeded categories = %d, want 12", categories)
 	}
 
 	// 迁移重复执行必须幂等。
