@@ -102,12 +102,14 @@ jobs:
           docker run -d --name "$app_nonroot" --user 1000:1000 --network "$net" -p 127.0.0.1:18087:8080 \
             -v "$tmp_data:/data" \
             tallybook:ci-smoke
-          for _ in $(seq 1 30); do
-            status=$(docker inspect -f '{{.State.Health.Status}}' "$app_nonroot")
+          for i in $(seq 1 30); do
+            status=$(docker inspect -f '{{.State.Health.Status}}' "$app_nonroot" 2>/dev/null || echo starting)
             [ "$status" = "healthy" ] && break
+            if [ $((i % 10)) = 0 ]; then docker logs --tail 5 "$app_nonroot" 2>&1 | sed 's/^/  [nonroot-log] /' || true; fi
             sleep 1
           done
-          [ "$(docker inspect -f '{{.State.Health.Status}}' "$app_nonroot")" = "healthy" ]
+          docker logs --tail 20 "$app_nonroot" 2>&1 | sed 's/^/  [nonroot-log] /' || true
+          [ "$(docker inspect -f '{{.State.Health.Status}}' "$app_nonroot" 2>/dev/null || echo none)" = "healthy" ]
           curl -fsS http://127.0.0.1:18087/healthz | grep -q '"ok"'
 
   build-and-push:
