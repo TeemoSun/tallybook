@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"log"
 	"net/http"
@@ -31,6 +32,21 @@ func orDefaultStr(v, def string) string {
 }
 
 func main() {
+	// 容器 healthcheck 模式：distroless 无 shell/curl，用自身二进制探测。
+	healthcheckURL := flag.String("healthcheck", "", "探测给定 URL 后按退出码报告健康（容器 HEALTHCHECK 用）")
+	flag.Parse()
+	if *healthcheckURL != "" {
+		client := &http.Client{Timeout: 5 * time.Second}
+		resp, err := client.Get(*healthcheckURL)
+		if err != nil {
+			log.Fatalf("healthcheck: %v", err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			log.Fatalf("healthcheck: HTTP %d", resp.StatusCode)
+		}
+		return
+	}
 	if err := run(); err != nil {
 		log.Fatalf("tallybook: %v", err)
 	}

@@ -1,0 +1,49 @@
+# TallyBook 部署编排（支持 Docker 的主机）
+#
+# 首次启动：
+#   cp deploy/compose.env.example .env   # 按需修改
+#   docker compose up -d
+#
+# 数据（SQLite + WAL）落在 ./data 卷，请确认该目录在 部署主机 快照策略覆盖范围内。
+
+services:
+  tallybook:
+    image: ${TALLYBOOK_IMAGE:-ghcr.io/teemosun/tallybook:latest}
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
+    container_name: tallybook
+    restart: unless-stopped
+    user: "${UID:-1000}:${GID:-1000}"
+    ports:
+      # 仅绑定本机回环/内网——认证由反向代理承担，切勿直接暴露公网
+      - "${HOST_BIND:-127.0.0.1}:${HOST_PORT:-18086}:8080"
+    volumes:
+      - ./data:/data
+    environment:
+      LISTEN_ADDR: ":8080"
+      DATA_DIR: /data
+      TZ: ${TZ:-Asia/Shanghai}
+      # 首启种子值（可选；之后一切运行配置以网页设置页为准）
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_EFFORT: ${LLM_EFFORT:-low}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      # distroless 无 shell/curl，直接用二进制探测 /healthz
+      test:
+        - CMD
+        - /app/tallybook
+        - -healthcheck
+        - http://127.0.0.1:8080/healthz
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3

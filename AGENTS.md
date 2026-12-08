@@ -26,7 +26,7 @@ backend/     Go 1.27 单二进制（module github.com/TeemoSun/tallybook/backend
     webapi/     管理 API（net/http Go 1.22+ 方法路由）
     web/        go:embed 前端产物（frontend 构建输出到 internal/web/dist）
 frontend/    React 18 + TS strict + Vite，零 UI 库（自绘 iOS 风格控件）
-deploy/      Dockerfile/compose（M4 待建）
+deploy/      compose.yaml + compose.env.example（镜像由 CI 构建发布）
 scripts/     model-probe.py（模型回归探测）
 ```
 
@@ -85,5 +85,6 @@ make migrate-new NAME=x # 新建迁移文件模板
 ## 已知边界（不要在 issue/注释里重复"发现"）
 
 - 草稿补全、failed 重放、保留期清理、CSRF、热重建连接器等均已实现；QQ 残留已清。
-- 待办大项只有 **M4 部署主机 部署**（deploy/ 目录待建：多阶段 Dockerfile、distroless nonroot、compose、反向代理 路由 `/` 认证 + `/qq/callback` 豁免规则已作废——微信为纯出站长轮询，无需公网入口）。
+- CI/CD：`.github/workflows/docker-publish.yml` 在 push main / 打 tag 时跑 vet+test+前端构建 → amd64 冒烟（含 CSRF 403 断言、UID 1000 数据卷写）→ 发布多架构镜像到 `ghcr.io/teemosun/tallybook`（latest/日期/semver/sha 标签）。镜像构建细节见根 `Dockerfile`（pnpm → CGO=0 静态编译 → distroless nonroot）。
+- 部署：`deploy/compose.yaml`（数据卷 ./data 须在 部署主机 快照覆盖范围；端口只绑回环/内网，认证交给 反向代理）。M4 剩余事项=在 部署主机 上拉镜像起 compose + 反向代理 路由配置。
 - `parsing` 的 L3 触发面是刻意收窄的（本地能解的不过模型）；放宽时同步更新计划 §6.1 与测试用例集。
