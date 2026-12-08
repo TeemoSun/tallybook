@@ -83,7 +83,7 @@ jobs:
           docker run -d --name "$app_root" --network "$net" -p 127.0.0.1:18086:8080 \
             -v "$tmp_data:/data" \
             tallybook:ci-smoke
-          for _ in $(seq 1 30); do
+          for _ in $(seq 1 75); do
             status=$(docker inspect -f '{{.State.Health.Status}}' "$app_root")
             [ "$status" = "healthy" ] && break
             sleep 1
@@ -102,7 +102,7 @@ jobs:
           docker run -d --name "$app_nonroot" --user 1000:1000 --network "$net" -p 127.0.0.1:18087:8080 \
             -v "$tmp_data:/data" \
             tallybook:ci-smoke
-          for i in $(seq 1 30); do
+          for i in $(seq 1 75); do
             status=$(docker inspect -f '{{.State.Health.Status}}' "$app_nonroot" 2>/dev/null || echo starting)
             [ "$status" = "healthy" ] && break
             if [ $((i % 10)) = 0 ]; then docker logs --tail 5 "$app_nonroot" 2>&1 | sed 's/^/  [nonroot-log] /' || true; fi

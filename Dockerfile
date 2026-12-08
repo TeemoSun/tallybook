@@ -43,6 +43,6 @@ COPY --from=backend-builder --chown=nonroot:nonroot /build/tallybook /app/tallyb
 VOLUME ["/data"]
 EXPOSE 8080
 # distroless 无 shell/curl：用二进制自带的 -healthcheck 模式探测
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+HEALTHCHECK --interval=10s --timeout=5s --start-period=5s --retries=3 \
     CMD ["/app/tallybook", "-healthcheck", "http://127.0.0.1:8080/healthz"]
 ENTRYPOINT ["/app/tallybook"]
