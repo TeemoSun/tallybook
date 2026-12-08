@@ -44,6 +44,8 @@ func doJSON(t *testing.T, srv *httptest.Server, method, path string, body any) (
 	}
 	req, _ := http.NewRequest(method, srv.URL+path, reader)
 	req.Header.Set("Content-Type", "application/json")
+	// 模拟浏览器同源请求（CSRF 守卫要求变更类请求携带 Sec-Fetch-Site）
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
 	resp, err := srv.Client().Do(req)
 	if err != nil {
 		t.Fatalf("%s %s: %v", method, path, err)
@@ -135,6 +137,32 @@ func TestTransactionLifecycle(t *testing.T) {
 	buf := make([]byte, 3)
 	if _, _ = resp.Body.Read(buf); buf[0] != 0xEF || buf[1] != 0xBB || buf[2] != 0xBF {
 		t.Fatal("csv missing BOM")
+	}
+}
+
+func TestCSRFGuardRejectsCrossSiteWrite(t *testing.T) {
+	srv := newServer(t)
+	req, _ := http.NewRequest("POST", srv.URL+"/api/transactions", strings.NewReader(`{}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("do: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 403 {
+		t.Fatalf("cross-site write = %d, want 403", resp.StatusCode)
+	}
+	// 缺失该头同样拒绝（非浏览器客户端语义）
+	req2, _ := http.NewRequest("POST", srv.URL+"/api/transactions", strings.NewReader(`{}`))
+	req2.Header.Set("Content-Type", "application/json")
+	resp2, err2 := srv.Client().Do(req2)
+	if err2 != nil {
+		t.Fatalf("do2: %v", err2)
+	}
+	defer resp2.Body.Close()
+	if resp2.StatusCode != 403 {
+		t.Fatalf("missing header write = %d, want 403", resp2.StatusCode)
 	}
 }
 

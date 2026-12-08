@@ -1,12 +1,24 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 
-// iOS 分组列表行
+// iOS 分组列表行。可点击行用 role=button 的 div：行内可能包含子按钮，
+// <button> 嵌套 <button> 是非法 HTML 且破坏辅助技术树。
 export function Row({ children, onClick }: { children: ReactNode; onClick?: () => void }) {
   if (onClick) {
     return (
-      <button className="row" style={{ width: '100%', textAlign: 'left' }} onClick={onClick}>
+      <div
+        className="row row--clickable"
+        role="button"
+        tabIndex={0}
+        onClick={onClick}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            onClick()
+          }
+        }}
+      >
         {children}
-      </button>
+      </div>
     )
   }
   return <div className="row">{children}</div>

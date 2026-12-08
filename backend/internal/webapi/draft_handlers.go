@@ -1,0 +1,132 @@
+package webapi
+
+import (
+	"database/sql"
+	"encoding/json"
+	"net/http"
+	"time"
+
+	"github.com/TeemoSun/tallybook/backend/internal/ledger"
+	"github.com/TeemoSun/tallybook/backend/internal/tz"
+)
+
+// listOpenDrafts 返回 open 状态的待确认草稿（含解析摘要）。
+func (d *Deps) listOpenDrafts(w http.ResponseWriter, _ *http.Request) {
+	rows, err := d.Ledger.DB().Query(
+		`SELECT g.id, g.draft_no, g.inbound_event_id, g.payload, g.created_at,
+		        COALESCE(e.raw_text,'')
+		 FROM pending_drafts g LEFT JOIN inbound_events e ON e.id = g.inbound_event_id
+		 WHERE g.status = 'open'
+		 ORDER BY g.created_at DESC LIMIT 100`)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	defer rows.Close()
+	type draft struct {
+		ID       int64  `json:"id"`
+		DraftNo  int64  `json:"draft_no"`
+		EventID  *int64 `json:"event_id,omitempty"`
+		Payload  string `json:"payload"`
+		Text     string `json:"text"`
+		Clarify  string `json:"clarify"`
+		Kind     string `json:"kind"`
+		RawText  string `json:"raw_text"`
+		CreateAt string `json:"created_at"`
+	}
+	var items []draft
+	for rows.Next() {
+		var it draft
+		var evID sql.NullInt64
+		if err := rows.Scan(&it.ID, &it.DraftNo, &evID, &it.Payload, &it.CreateAt, &it.RawText); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if evID.Valid {
+			v := evID.Int64
+			it.EventID = &v
+		}
+		// payload: {"text":..,"clarify":..,"kind":..}
+		var pl struct {
+			Text    string `json:"text"`
+			Clarify string `json:"clarify"`
+			Kind    string `json:"kind"`
+		}
+		_ = json.Unmarshal([]byte(it.Payload), &pl)
+		it.Text, it.Clarify, it.Kind = pl.Text, pl.Clarify, pl.Kind
+		items = append(items, it)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+// resolveDraft 补全草稿入账：金额（分）+ 方向 + 可选分类/日期/备注。
+func (d *Deps) resolveDraft(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Direction   string `json:"direction"`
+		AmountCents int64  `json:"amount_cents"`
+		CategoryID  *int64 `json:"category_id"`
+		Payment     string `json:"payment_method"`
+		Note        string `json:"note"`
+		Date        string `json:"txn_date"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if body.Date == "" {
+		body.Date = tz.TodayString()
+	}
+	tx, err := d.Ledger.CreateTx(ledger.TxnInput{
+		Direction:     ledger.Direction(body.Direction),
+		AmountCents:   body.AmountCents,
+		CategoryID:    body.CategoryID,
+		PaymentMethod: body.Payment,
+		Note:          body.Note,
+		TxnDate:       body.Date,
+		Source:        "web_parse_draft",
+	})
+	if err != nil {
+		writeLedgerErr(w, err)
+		return
+	}
+	// 草稿置 resolved（同一短事务语义由两步组成；失败回滚由 ledger 内部保证）
+	if _, err := d.Ledger.DB().Exec(
+		`UPDATE pending_drafts SET status='resolved', updated_at=?
+		 WHERE id=? AND status='open'`, nowUTC(), id); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	// 入站事件置 done（若仍 processing/received）
+	if _, err := d.Ledger.DB().Exec(
+		`UPDATE inbound_events SET status='done'
+		 WHERE id = (SELECT inbound_event_id FROM pending_drafts WHERE id=?) AND status IN ('received','processing')`, id); err != nil {
+		// 非致命
+		_ = err
+	}
+	writeJSON(w, http.StatusOK, tx)
+}
+
+// cancelDraft 放弃草稿。
+func (d *Deps) cancelDraft(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	res, err := d.Ledger.DB().Exec(
+		`UPDATE pending_drafts SET status='cancelled', updated_at=? WHERE id=? AND status='open'`, nowUTC(), id)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		writeErr(w, http.StatusNotFound, "草稿不存在或已处理")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "cancelled"})
+}
+
+func nowUTC() string { return time.Now().UTC().Format(time.RFC3339) }

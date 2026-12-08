@@ -50,6 +50,11 @@ func NewRouter(store *settings.Store, ledgerSvc *ledger.Service) http.Handler {
 	mux.HandleFunc("POST /api/parse-try", d.handleParseTry)
 	mux.HandleFunc("POST /api/settings/test-llm", d.handleTestLLM)
 
+	// 待确认草稿（M3 评审修复：补全读侧闭环）
+	mux.HandleFunc("GET /api/drafts", d.listOpenDrafts)
+	mux.HandleFunc("POST /api/drafts/{id}/resolve", d.resolveDraft)
+	mux.HandleFunc("POST /api/drafts/{id}/cancel", d.cancelDraft)
+
 	// 微信渠道（M3）
 	mux.HandleFunc("POST /api/wechat/bind/start", handleWechatBindStart)
 	mux.HandleFunc("GET /api/wechat/bind/status", handleWechatBindStatus)
@@ -64,7 +69,8 @@ func NewRouter(store *settings.Store, ledgerSvc *ledger.Service) http.Handler {
 	// TODO(M2): /api/drafts /api/parse-try；TODO(M3): /api/bind-codes /api/overview
 	// TODO(M3.5): /qq/callback（验签保护）
 
-	return logMiddleware(mux)
+	// CSRF 纵深防御（§13.3）：变更类请求校验 Sec-Fetch-Site
+	return logMiddleware(secFetchGuard(mux))
 }
 
 func (d *Deps) handleReadyz(w http.ResponseWriter, _ *http.Request) {

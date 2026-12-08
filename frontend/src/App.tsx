@@ -80,23 +80,38 @@ function TransactionsPage() {
   const [editing, setEditing] = useState<Transaction | null>(null)
   const [creating, setCreating] = useState(false)
 
-  const reload = useCallback(async () => {
+  // 竞态防护：stale 标记保证慢的旧月响应不会覆盖新月数据
+  const [nextCursor, setNextCursor] = useState(0)
+  const [refreshTick, setRefreshTick] = useState(0)
+  const reload = useCallback(() => setRefreshTick((t) => t + 1), [])
+  useEffect(() => {
+    let stale = false
     setLoading(true)
     setError('')
-    try {
-      const [data, s] = await Promise.all([api.listTx(month), api.stats(month)])
-      setTxs(data.items)
-      setStats(s)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setLoading(false)
+    Promise.all([api.listTx(month), api.stats(month)])
+      .then(([d, s]) => {
+        if (stale) return
+        setTxs(d.items ?? [])
+        setStats(s)
+        setNextCursor(d.next_cursor)
+      })
+      .catch((e) => {
+        if (!stale) setError(e instanceof Error ? e.message : String(e))
+      })
+      .finally(() => {
+        if (!stale) setLoading(false)
+      })
+    return () => {
+      stale = true
     }
-  }, [month])
+  }, [month, refreshTick])
 
-  useEffect(() => {
-    void reload()
-  }, [reload])
+  async function loadMore() {
+    if (!nextCursor) return
+    const d = await api.listTx(month, nextCursor)
+    setTxs((prev) => [...prev, ...d.items])
+    setNextCursor(d.next_cursor)
+  }
 
   // 按日分组 + 当日小计（仅 active）
   const days = useMemo(() => {
@@ -113,7 +128,7 @@ function TransactionsPage() {
     if (!window.confirm(`撤销 #${tx.seq} ${centsToYuan(tx.amount_cents)} 元？撤销后统计立即更新。`)) return
     try {
       await api.voidTx(tx.id)
-      await reload()
+      reload()
     } catch (e) {
       window.alert(e instanceof Error ? e.message : String(e))
     }
@@ -246,6 +261,14 @@ function TransactionsPage() {
           </section>
         )
       })}
+
+      {nextCursor > 0 && (
+        <div style={{ textAlign: 'center', marginBottom: 16 }}>
+          <button style={{ color: 'var(--blue-text)', fontSize: 15, minHeight: 44 }} onClick={() => void loadMore()}>
+            加载更早的流水
+          </button>
+        </div>
+      )}
 
       <button className="fab" aria-label="记一笔" onClick={() => setCreating(true)}>
         +
@@ -422,11 +445,19 @@ function OverviewPage() {
   const [error, setError] = useState('')
 
   useEffect(() => {
+    let stale = false
     setError('')
-    void api
+    api
       .stats(month)
-      .then(setStats)
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+      .then((s) => {
+        if (!stale) setStats(s)
+      })
+      .catch((e) => {
+        if (!stale) setError(e instanceof Error ? e.message : String(e))
+      })
+    return () => {
+      stale = true
+    }
   }, [month])
 
   const maxShare = stats?.expense_breakdown?.[0]?.amount_cents ?? 0
@@ -482,10 +513,10 @@ function OverviewPage() {
           <div className="group" style={{ padding: '6px 16px' }}>
             {stats.expense_breakdown?.length ? (
               stats.expense_breakdown.map((b) => (
-                <div className="share-row" key={b.category_name}>
+                <div className="share-row" key={b.category_id ?? 'none'}>
                   <span className="share-name">{b.category_name}</span>
                   <div className="share-bar">
-                    <div style={{ width: `${maxShare ? Math.max(4, (b.amount_cents / maxShare) * 100) : 4}%` }} />
+                    <div style={{ width: `${Math.max(4, (b.amount_cents / (maxShare || b.amount_cents)) * 100)}%` }} />
                   </div>
                   <span className="num share-amount">
                     {centsToYuan(b.amount_cents)}（{b.count}笔）
@@ -503,15 +534,23 @@ function OverviewPage() {
             <>
               <h2 style={{ fontSize: 17, fontWeight: 600, margin: '6px 2px 10px' }}>收入分类</h2>
               <div className="group" style={{ padding: '6px 16px' }}>
-                {stats.income_breakdown.map((b) => (
-                  <div className="share-row" key={b.category_name}>
-                    <span className="share-name">{b.category_name}</span>
-                    <div className="share-bar">
-                      <div style={{ width: '100%', background: 'var(--green)' }} />
+                {(() => {
+                  const maxIncome = Math.max(...stats.income_breakdown.map((b) => b.amount_cents))
+                  return stats.income_breakdown.map((b) => (
+                    <div className="share-row" key={b.category_id ?? 'none'}>
+                      <span className="share-name">{b.category_name}</span>
+                      <div className="share-bar">
+                        <div
+                          style={{
+                            width: `${Math.max(4, (b.amount_cents / maxIncome) * 100)}%`,
+                            background: 'var(--green)',
+                          }}
+                        />
+                      </div>
+                      <span className="num share-amount">{centsToYuan(b.amount_cents)}（{b.count}笔）</span>
                     </div>
-                    <span className="num share-amount">{centsToYuan(b.amount_cents)}（{b.count}笔）</span>
-                  </div>
-                ))}
+                  ))
+                })()}
               </div>
             </>
           ) : null}
@@ -568,7 +607,7 @@ function SettingsPage() {
             </button>
           </div>
         </div>
-        {tryResult && <div className="note" style={{ padding: 0, wordBreak: 'break-all' }}>{tryResult}</div>}
+        {tryResult && <div role="status" className="note" style={{ padding: 0, wordBreak: 'break-all' }}>{tryResult}</div>}
       </div>
       <p className="note" style={{ marginBottom: 24 }}>
         认证由反向代理负责；此页面无需登录。修改保存后立即生效。
@@ -618,7 +657,7 @@ function LlmSettings() {
         >
           {testing ? '测试中…' : '测试连接'}
         </button>
-        {testResult && <span style={{ fontSize: 13, color: 'var(--label-secondary)', alignSelf: 'center' }}>{testResult}</span>}
+        {testResult && <span role="status" style={{ fontSize: 13, color: 'var(--label-secondary)', alignSelf: 'center' }}>{testResult}</span>}
       </div>
     </>
   )
@@ -647,6 +686,7 @@ function WechatSettings() {
           setBindPhase(st.phase)
           setBindReason(st.reason ?? '')
           if (st.phase === 'need_verifycode') setPinNeeded(true)
+          // expired 是 QR 生命周期的一部分：后端自动换码，UI 提示重扫；终态只有 confirmed/failed
           if (st.phase === 'confirmed' || st.phase === 'failed') {
             setBinding(false)
             setQrURL('')
@@ -689,6 +729,12 @@ function WechatSettings() {
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }
+  }
+
+  function closeBind() {
+    setQrURL('')
+    setBinding(false)
+    setPinNeeded(false)
   }
 
   async function unbind() {
@@ -742,15 +788,17 @@ function WechatSettings() {
           <div className="row-sub" style={{ marginTop: 10 }}>
             {phaseText[bindPhase] ?? '正在获取状态…'} {bindPhase === 'failed' ? bindReason : ''}
           </div>
-          <div className="row-sub">打开手机微信 → 扫一扫 → 扫此二维码并确认登录</div>
+          <div className="row-sub">打开手机微信扫一扫，确认登录{bindPhase === 'expired' ? '（二维码已过期，已自动换新，请重新扫描）' : ''}</div>
           {pinNeeded && (
             <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 12 }}>
               <input
                 className="input"
-                style={{ width: 140, textAlign: 'center', letterSpacing: 4 }}
+                style={{ width: 140, textAlign: 'center' }}
                 inputMode="numeric"
                 maxLength={6}
                 placeholder="6 位数字"
+                aria-label="微信绑定验证码"
+                spellCheck={false}
                 value={pin}
                 onChange={(e) => setPin(e.target.value)}
               />
@@ -759,11 +807,9 @@ function WechatSettings() {
               </button>
             </div>
           )}
-          {!binding ? (
-            <button style={{ color: 'var(--blue-text)', fontSize: 14, minHeight: 44, marginTop: 8 }} onClick={() => setQrURL('')}>
-              关闭
-            </button>
-          ) : null}
+          <button style={{ color: 'var(--blue-text)', fontSize: 14, minHeight: 44, marginTop: 8 }} onClick={closeBind}>
+            {binding ? '取消' : '关闭'}
+          </button>
         </div>
       )}
     </>

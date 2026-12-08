@@ -49,6 +49,8 @@
 }
 
 /* 手动覆盖（?theme=dark 测试开关 / 将来的手动主题设置） */
+html[data-theme='dark'] { color-scheme: dark; }
+html[data-theme='light'] { color-scheme: light; }
 html[data-theme='dark'] {
   --bg: #000000;
   --bg-elevated: #1c1c1e;

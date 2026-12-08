@@ -2,7 +2,10 @@
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; }
-body { margin: 0; background: var(--bg); color: var(--label); }
+body { margin: 0; background: var(--bg); color: var(--label); touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+@media (hover: hover) {
+  .row--clickable:hover { background: var(--fill-2); }
+}
 button { font: inherit; color: inherit; background: none; border: none; padding: 0; cursor: pointer; }
 input, select { font: inherit; color: inherit; }
 a { color: var(--blue-text); }
@@ -16,12 +19,15 @@ a { color: var(--blue-text); }
 .page { flex: 1; padding: 0 16px calc(76px + env(safe-area-inset-bottom)); max-width: 640px; margin: 0 auto; width: 100%; }
 .large-title { font-size: 32px; font-weight: 700; letter-spacing: 0.02em; margin: 18px 2px 10px; }
 .subtitle-row { display: flex; align-items: center; justify-content: space-between; margin: 4px 2px 14px; gap: 8px; }
+.row-chevron { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; margin: -12px; font-size: 20px; }
 .subtitle { color: var(--label-secondary); font-size: 15px; }
 
 /* iOS 分组列表 */
 .group { background: var(--bg-elevated); border-radius: 12px; overflow: hidden; margin-bottom: 18px; }
 .row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 16px; position: relative; }
 .row + .row::before { content: ''; position: absolute; top: 0; left: 16px; right: 0; height: 1px; background: var(--separator); }
+.row--clickable { width: 100%; text-align: left; cursor: pointer; }
+.row--clickable:hover { background: var(--fill-2); }
 .row-main { flex: 1; min-width: 0; }
 .row-title { font-size: 16px; }
 .row-sub { font-size: 13px; color: var(--label-secondary); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -45,13 +51,13 @@ a { color: var(--blue-text); }
 .amount-void { color: var(--label-tertiary); text-decoration: line-through; }
 .dir-sign { font-weight: 600; margin-right: 1px; }
 
-/* 流水行 */
-.tx-row { align-items: flex-start; padding: 10px 16px; }
+/* 流水行：金额是右列的"值的声口"（Headline 规格） */
+.row-value { font-size: 17px; font-weight: 600; }
+.tx-meta { font-variant-numeric: tabular-nums; }
 .tx-cat-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--fill); margin-top: 7px; flex-shrink: 0; }
 .tx-meta { display: flex; gap: 6px; font-size: 13px; color: var(--label-secondary); }
 .tx-meta .tx-seq { color: var(--label-secondary); opacity: 0.85; }
 .tx-meta .tx-void-tag { color: var(--label-secondary); }
-.tx-amount { font-size: 17px; font-weight: 600; }
 .tx-actions { display: flex; gap: 12px; margin-top: 6px; }
 .tx-actions button { color: var(--blue-text); font-size: 13px; font-weight: 500; min-height: 28px; }
 .tx-actions button.danger { color: var(--red-text); }
@@ -69,7 +75,7 @@ a { color: var(--blue-text); }
 .tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex;
   background: color-mix(in srgb, var(--bg-elevated) 88%, transparent); backdrop-filter: blur(20px);
   border-top: 1px solid var(--separator); padding-bottom: env(safe-area-inset-bottom); }
-.tabbar button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 0 6px; min-height: 48px; color: var(--label-tertiary); font-size: 11px; }
+.tabbar button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 0 6px; min-height: 48px; color: var(--label-secondary); font-size: 11px; }
 .tabbar button.active { color: var(--blue-text); }
 .tabbar svg { width: 24px; height: 24px; }
 
@@ -101,7 +107,7 @@ a { color: var(--blue-text); }
 /* 白色分组卡片内的输入控件用灰底显现边界（iOS 内嵌文本框惯例） */
 .group .input, .group .select { background: var(--fill-2); }
 .amount-input { font-size: 26px; font-weight: 600; }
-.primary-btn { width: 100%; min-height: 48px; border-radius: 12px; background: var(--blue); color: #fff; font-size: 17px; font-weight: 600; margin-top: 6px; }
+.primary-btn { width: 100%; min-height: 48px; border-radius: 12px; background: var(--blue); color: #fff; font-size: 17px; font-weight: 600; margin-top: 6px; white-space: nowrap; flex-shrink: 0; }
 .primary-btn:disabled { opacity: 0.4; }
 .primary-btn:active { opacity: 0.85; }
 .inline-error { color: var(--red); font-size: 13px; margin: 8px 2px 0; }

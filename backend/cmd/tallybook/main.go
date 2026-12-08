@@ -162,9 +162,13 @@ func run() error {
 	})
 
 	// 回执发送函数（经当前连接器）。
+	// 渠道失效返回 ErrSessionLost：回执 worker 冻结队列（不计 attempts），恢复后自动续跑。
 	inboxStore.SendReply = func(sctx context.Context, toUser, ctxToken, text string) error {
-		if conn == nil || conn.NeedRescan() {
-			return fmt.Errorf("微信渠道未连接，回执稍后重试或需重新扫码")
+		if conn == nil {
+			return inbox.ErrSessionLost
+		}
+		if conn.NeedRescan() {
+			return inbox.ErrSessionLost
 		}
 		return conn.Send(sctx, toUser, ctxToken, text)
 	}

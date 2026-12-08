@@ -30,8 +30,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   listTx(month: string, cursor?: number): Promise<{ items: Transaction[]; next_cursor: number }> {
     const q = new URLSearchParams({ month })
-    if (cursor) q.set('cursor', String(cursor))
-    return request(`/api/transactions?${q}`)
+    if (cursor !== undefined && cursor > 0) q.set('cursor', String(cursor))
+    return request<{ items: Transaction[]; next_cursor: number }>(`/api/transactions?${q}`).then((d) => ({
+      // 后端空集合返回 null，防御性归一避免迭代崩溃
+      items: d.items ?? [],
+      next_cursor: d.next_cursor ?? 0,
+    }))
   },
   createTx(input: TxnInput): Promise<Transaction> {
     return request('/api/transactions', { method: 'POST', body: JSON.stringify(input) })
@@ -43,7 +47,11 @@ export const api = {
     return request(`/api/transactions/${id}/void`, { method: 'POST' })
   },
   stats(month: string): Promise<MonthStats> {
-    return request(`/api/stats?month=${month}`)
+    return request<MonthStats>(`/api/stats?month=${month}`).then((s) => ({
+      ...s,
+      income_breakdown: s.income_breakdown ?? [],
+      expense_breakdown: s.expense_breakdown ?? [],
+    }))
   },
   exportCsvUrl(month: string): string {
     return `/api/export.csv?month=${month}`

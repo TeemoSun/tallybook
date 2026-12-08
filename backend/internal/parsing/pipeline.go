@@ -79,7 +79,8 @@ func (p *Pipeline) ParseMessage(ctx context.Context, text string, now time.Time)
 		return Draft{Kind: "refund_or_transfer", ReplyText: "转账/还款/退款暂不计入收支，请在网页端核对原交易处理。"}, nil
 	}
 	if exp.Clarify != "" {
-		return Draft{Kind: "clarify", Clarify: exp.Clarify, ReplyText: exp.Clarify}, nil
+		// L3 复核：模型可能从本地正则看不到的结构里拆出条目（如多笔混写）
+		return p.viaModelIfUseful(ctx, text, nt, Draft{Kind: "clarify", Clarify: exp.Clarify, ReplyText: exp.Clarify})
 	}
 
 	// L2 命中：复核金额证据（L2 的 evidence 本来就是原文子串，这里主要校验解析一致性）
@@ -88,6 +89,23 @@ func (p *Pipeline) ParseMessage(ctx context.Context, text string, now time.Time)
 		return p.viaModel(ctx, text, nt)
 	}
 	return Draft{Kind: "record", Entries: exp.Entries, TotalOf: exp.TotalOf, ReplyText: recordReplyText(exp.Entries, exp.TotalOf)}, nil
+}
+
+// viaModelIfUseful 缺金额时的 L3 复核路径：模型可能拆出本地正则看不到的结构。
+// 模型不可用或仍失败时退回 L2 的澄清话术。
+func (p *Pipeline) viaModelIfUseful(ctx context.Context, text, nt string, fallback Draft) (Draft, error) {
+	if p.ClientFor == nil || p.ClientFor() == nil {
+		return fallback, nil
+	}
+	d, err := p.viaModel(ctx, text, nt)
+	if err != nil || d.ModelErr {
+		return fallback, nil
+	}
+	// L3 也给不出可入账结果时保留本地澄清话术
+	if d.Kind != "record" {
+		return fallback, nil
+	}
+	return d, nil
 }
 
 // viaModel 走 L3 模型解析并复核。模型不可用时返回可操作错误。
@@ -114,17 +132,29 @@ func (p *Pipeline) viaModel(ctx context.Context, text, nt string) (Draft, error)
 		return Draft{Kind: "out_of_scope", ReplyText: "这条不是一笔收支。当前支持：人民币收支记账、月度查询、撤销。"}, nil
 	}
 
-	// intent=record：复核每条 amount_evidence
+	// intent=record：复核每条 amount_evidence；time_expression 由本地换算（不信任模型日期）
 	var entries []Entry
 	for _, item := range res.Items {
 		cents, err := evidenceToCents(text, item.AmountEvidence)
 		if err != nil {
 			return Draft{Kind: "clarify", Clarify: "金额识别不一致，请确认这笔的金额。", ReplyText: "金额识别不一致，请确认这笔的金额。"}, nil
 		}
+		// 相对时间原词锚定到业务时区日期；无法解析则转澄清（宁可不写也不错写）
+		var dateStr string
+		if item.TimeExpression != "" {
+			if hit, ok := FindDate(item.TimeExpression, tz.Now()); ok {
+				dateStr = hit.Date
+			} else if hit, ok := FindDate(text, tz.Now()); ok {
+				// 原词不在原文里时退回全文查找
+				dateStr = hit.Date
+			} else {
+				return Draft{Kind: "clarify", Clarify: "日期没认出来，请用「昨天/12月3号」这类说法，或到网页手动记。", ReplyText: "日期没认出来，请补一句日期。"}, nil
+			}
+		}
 		entries = append(entries, Entry{
 			AmountCents: cents, Direction: normalizeDirection(item.DirectionHint, text),
 			CategoryHint: item.CategoryHint, PaymentHint: item.PaymentHint,
-			Note: item.Note,
+			Note: item.Note, Date: dateStr,
 		})
 	}
 	if len(entries) == 0 && res.TotalGroup != nil {

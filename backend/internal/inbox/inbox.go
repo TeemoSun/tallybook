@@ -95,6 +95,7 @@ func (s *Store) RunWorker(ctx context.Context) {
 }
 
 // processOne 取一条 received 事件处理；true 表示处理了一条。
+// next_retry_at 未到期的事件不参与认领（解析失败退避）。
 func (s *Store) processOne(ctx context.Context) bool {
 	// 事务B：取最旧 received → processing
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -108,7 +109,10 @@ func (s *Store) processOne(ctx context.Context) bool {
 	var retries int
 	err = tx.QueryRowContext(ctx,
 		`SELECT id, COALESCE(raw_text,''), sender_openid, COALESCE(context_token,''), retries
-		 FROM inbound_events WHERE status='received' ORDER BY received_at LIMIT 1`,
+		 FROM inbound_events
+		 WHERE status='received' AND (next_retry_at IS NULL OR next_retry_at <= ?)
+		 ORDER BY received_at LIMIT 1`,
+		time.Now().UTC().Format(time.RFC3339),
 	).Scan(&id, &text, &sender, &ctxToken, &retries)
 	if err == sql.ErrNoRows {
 		tx.Rollback()
@@ -118,7 +122,14 @@ func (s *Store) processOne(ctx context.Context) bool {
 		tx.Rollback()
 		return false
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE inbound_events SET status='processing' WHERE id=?`, id); err != nil {
+	res, err := tx.ExecContext(ctx,
+		`UPDATE inbound_events SET status='processing' WHERE id=? AND status='received'`, id)
+	if err != nil {
+		tx.Rollback()
+		return false
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		// 已被其他执行体认领（双实例防线）
 		tx.Rollback()
 		return false
 	}
@@ -323,8 +334,9 @@ func (s *Store) categoryID(tx *sql.Tx, direction, hint string) (any, error) {
 		return nil, nil
 	}
 	var id int64
+	// 方向严格匹配：防止 income 流水挂到 expense 分类（与 ledger.validateCategory 同语义）
 	err := tx.QueryRow(
-		`SELECT id FROM categories WHERE name=? AND enabled=1 ORDER BY CASE WHEN direction=? THEN 0 ELSE 1 END LIMIT 1`,
+		`SELECT id FROM categories WHERE name=? AND enabled=1 AND direction=? LIMIT 1`,
 		hint, direction,
 	).Scan(&id)
 	if err == sql.ErrNoRows {
@@ -336,21 +348,25 @@ func (s *Store) categoryID(tx *sql.Tx, direction, hint string) (any, error) {
 	return id, nil
 }
 
-// retryOrFail 解析失败重试计数；≥3 置 failed。
+// retryOrFail 解析失败退避重试（10s/60s）；≥3 置 failed（网页可见）。
 func (s *Store) retryOrFail(eventID int64, retries int, reason string) {
-	if retries+1 >= 3 {
+	retries++
+	if retries >= 3 {
 		_, err := s.db.Exec(
 			`UPDATE inbound_events SET status='failed', fail_reason=?, retries=? WHERE id=?`,
-			reason, retries+1, eventID,
+			reason, retries, eventID,
 		)
 		if err != nil {
 			log.Printf("inbox: 置failed失败 ev=%d: %v", eventID, err)
 		}
 		return
 	}
+	// 退避梯度：第1次失败 10s，第2次 60s
+	delay := map[int]int{1: 10, 2: 60}[retries]
+	next := time.Now().UTC().Add(time.Duration(delay) * time.Second).Format(time.RFC3339)
 	_, err := s.db.Exec(
-		`UPDATE inbound_events SET status='received', retries=?, fail_reason=? WHERE id=?`,
-		retries+1, reason, eventID,
+		`UPDATE inbound_events SET status='received', retries=?, fail_reason=?, next_retry_at=? WHERE id=?`,
+		retries, reason, next, eventID,
 	)
 	if err != nil {
 		log.Printf("inbox: 重试复位失败 ev=%d: %v", eventID, err)
@@ -363,6 +379,9 @@ func nullIfEmpty(s string) any {
 	}
 	return s
 }
+
+// ErrSessionLost 表示渠道会话失效：回执冻结（不计 attempts），恢复后自动续跑。
+var ErrSessionLost = fmt.Errorf("渠道会话失效，回执已冻结等待恢复")
 
 // RunReplyWorker 回执 worker（事务D）：发送在事务外，状态更新短事务。
 func (s *Store) RunReplyWorker(ctx context.Context) {
@@ -389,6 +408,12 @@ func (s *Store) RunReplyWorker(ctx context.Context) {
 		now := time.Now().UTC().Format(time.RFC3339)
 		if sendErr == nil {
 			s.db.Exec(`UPDATE outbound_replies SET status='sent', sent_at=? WHERE id=?`, now, id)
+			continue
+		}
+		// 渠道失效：冻结（不烧 attempts），渠道恢复后继续投递
+		if sendErr == ErrSessionLost {
+			s.db.Exec(`UPDATE outbound_replies SET next_retry_at=?, last_error=? WHERE id=?`,
+				time.Now().UTC().Add(30*time.Second).Format(time.RFC3339), sendErr.Error(), id)
 			continue
 		}
 		// 退避重试：5s/30s/5m；attempts≥4 放弃
@@ -419,6 +444,45 @@ func (s *Store) PendingCount() (events int64, drafts int64, replies int64, err e
 	}
 	err = s.db.QueryRow(`SELECT COUNT(*) FROM outbound_replies WHERE status='queued'`).Scan(&replies)
 	return
+}
+
+// RunRetentionSweep 每小时执行一次保留期清理（原文/回执记录）。
+// settings 键 retention.raw_days / retention.reply_days 控制天数。
+func (s *Store) RunRetentionSweep(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Hour):
+		}
+		rawDays := s.settings.Int("retention.raw_days", 14)
+		replyDays := s.settings.Int("retention.reply_days", 7)
+		rawCut := time.Now().UTC().AddDate(0, 0, -int(rawDays)).Format(time.RFC3339)
+		replyCut := time.Now().UTC().AddDate(0, 0, -int(replyDays)).Format(time.RFC3339)
+		// 仅清理已完成事件的原文（received/processing 保留供重试）
+		r1, err := s.db.Exec(
+			`UPDATE inbound_events SET raw_text=NULL
+			 WHERE status IN ('done','failed') AND created_at < ? AND raw_text IS NOT NULL`, rawCut)
+		if err != nil {
+			log.Printf("retention: 原文清理失败: %v", err)
+		}
+		// 清理已发送/已放弃的回执记录（保留 failed 供网页排查，窗口内保留）
+		r2, err := s.db.Exec(
+			`DELETE FROM outbound_replies WHERE status='sent' AND sent_at < ?`, replyCut)
+		if err != nil {
+			log.Printf("retention: 回执清理失败: %v", err)
+		}
+		if r1 != nil {
+			if n, _ := r1.RowsAffected(); n > 0 {
+				log.Printf("retention: 清理原文 %d 条", n)
+			}
+		}
+		if r2 != nil {
+			if n, _ := r2.RowsAffected(); n > 0 {
+				log.Printf("retention: 清理回执 %d 条", n)
+			}
+		}
+	}
 }
 
 // LastEventAt 最后一条入站事件时间。
