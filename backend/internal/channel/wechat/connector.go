@@ -64,7 +64,9 @@ func (c *Connector) Start(ctx context.Context) {
 			c.running = false
 			c.mu.Unlock()
 		}()
+		log.Printf("wechat: 收消息循环启动")
 		c.loop(runCtx)
+		log.Printf("wechat: 收消息循环退出")
 	}()
 }
 

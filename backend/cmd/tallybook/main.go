@@ -133,9 +133,11 @@ func run() error {
 			if conn != nil {
 				conn.Stop()
 			}
+			// 注意：连接器必须用应用级 ctx——绑定会话的 ctx 在会话结束即取消，
+			// 会把刚启动的收消息循环一起杀掉。
 			conn = wechat.NewConnector(res.BotToken, res.BaseURL, store.Get("wechat.channel_version"),
 				func(ev wechat.InboundEvent) {
-					_, _ = inboxStore.Ingest(bctx, inbox.Inbound{
+					_, _ = inboxStore.Ingest(ctx, inbox.Inbound{
 						Channel: ev.Channel, BotID: res.BotID,
 						ConversationID: ev.ConversationID, MessageID: ev.MessageID,
 						SenderOpenID: ev.SenderOpenID, SentAt: ev.SentAt,
@@ -144,7 +146,7 @@ func run() error {
 					})
 				})
 			conn.SetBotID(res.BotID)
-			conn.Start(bctx)
+			conn.Start(ctx)
 			// 重设连接器引用与回执发送函数
 			webapi.SetWechatDeps(&webapi.WechatDeps{
 				Manager: bindMgr, Conn: conn, Store: inboxStore, Settings: store,
