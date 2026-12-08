@@ -1,10 +1,12 @@
 # TallyBook 自托管聊天记账系统 — 实施计划
 
-版本：v1.2（2026-12-06）
+版本：v1.3（2026-12-08）
 状态：**已确认动工**，逐项交付：每完成一项即 commit 并 push，遇到需用户操作的阻塞点时暂停并向用户提问
 上游文档：`自托管聊天记账系统 · 首版实施方案（Go）`（会话 2026-12-06）
 
-**v1.2 变更**：新增 D7（逐项交付+推送工作流）、D8（不导存量）、D9（绑定方向修正为"网页生码→QQ 发码给机器人"，修正 v1.1 笔误）、D10（移除应用内备份机制，由部署主机 系统级定期快照承担）。
+**v1.3 变更（渠道重大调整）**：D11 放弃 QQ 渠道，改用**微信个人号官方 Bot API（iLink/ClawBot）**；网页扫码绑定（无需在微信平台注册任何账号/机器人）；协议客户端由后端直接实现（不依赖 OpenClaw 插件层）。M0/M1/M2 成果（账本/网页/解析引擎）不受影响，全部复用。
+
+**v1.2 变更**：新增 D7（逐项交付+推送工作流）、D8（不导存量）、D9（绑定方向修正）、D10（移除应用内备份机制，由部署主机 系统级定期快照承担）。
 
 ---
 
@@ -12,7 +14,7 @@
 
 | # | 决策项 | 结论 | 备注 |
 | --- | --- | --- | --- |
-| D1 | QQ 收消息开发路径 | **WebSocket Gateway 先行**，Webhook 验签器作为同接口第二实现备用 | 出站连接，本测试服务器即可联调；部署主机 网络验证结果出来后可切换 |
+| D1 | ~~QQ 收消息~~ → **D11 取代** | 见 D11 | QQ 方案整体废弃 |
 | D2 | 解析用云端模型 | **glm-5.3-flash**，端点 `https://llm.example.com/v1`（OpenAI 兼容），思考强度 `reasoning_effort=low` | 实测结论见 §1.2；配置在线可改（D5） |
 | D3 | 部署目标 | **部署主机x86_64**，开发环境（Linux 开发环境）开发 | 镜像按 amd64 构建；复用 反向代理 HTTPS 同域反代 |
 | D4 | 交付节奏 | **逐项动工（已确认）**：完成一项 commit + push 一项；阻塞点暂停问用户 | 用户会按通知执行注册/审批类操作 |
@@ -21,6 +23,7 @@
 | D7 | 存量数据 | **不需要导入历史账单**，上线从零开始记 | 表结构预留 `source` 字段，将来可补导入 |
 | D8 | QQ 绑定交互 | **网页生成一次性绑定码 → 用户用自己的 QQ 把码发给机器人 → 机器人确认完成绑定** | 码 6 位、10 分钟有效、单次使用；详见 §7.3 |
 | D9 | 备份机制 | **应用内不内置任何备份/快照任务**，由部署主机 自身的定期快照承担 | 数据目录须位于 部署主机 快照策略覆盖范围内；见 §11 |
+| D11 | 聊天渠道 = **微信个人号官方 Bot API**（iLink/ClawBot） | 后端直接实现 iLink HTTP 协议（`ilinkai.weixin.qq.com`），**网页扫码绑定**，无需微信平台注册；不依赖 OpenClaw 插件层 | 协议依据 Tencent/openclaw-weixin `docs/protocol_zh_CN.md`（官方公开，面向对接开发者）；长轮询收消息、回复必须带 `context_token`（不能主动推送，匹配记账场景）；`-14` 会话过期自动暂停 1h 防风控；详见 §7 |
 
 > v1.1 的"备份保留/backup.keep/backup-verify.sh"相关内容全部移除。
 
@@ -290,43 +293,74 @@ QQ WS 收到 C2C_MESSAGE_CREATE
 
 ---
 
-## 7. QQ 渠道设计
+## 7. 微信渠道设计（D11：iLink Bot API）
 
-### 7.1 接口抽象
+### 7.1 接口抽象（保留原设计，channel="wechat"）
 
 ```go
 type InboundEvent struct {
     Channel, BotID, ConversationID, MessageID, SenderOpenID string
-    SentAt     *time.Time
+    SentAt     *time.Time        // create_time_ms
     ReceivedAt time.Time
-    Text       string
+    Text       string            // item_list type=1 拼接
+    ContextToken string          // 回复必需，随事件落库
 }
 type Connector interface { Start(ctx) error; Healthy() bool; LastEventAt() *time.Time }
 type Replier interface { Reply(ctx, InboundEvent, text string) error }
 ```
 
-### 7.2 WebSocket 主路径（D1）
+### 7.2 iLink 协议客户端（`internal/channel/wechat`）
 
-`botgo` WS 接入，intents 订阅 `C2C_MESSAGE_CREATE`；断线指数退避重连（1s→60s）。凭证（AppID/Secret）从 settings 表读取，保存后连接器热重建；收到事件先落库（事务A）再处理。
+依据官方协议文档（HTTP JSON，默认 base `https://ilinkai.weixin.qq.com`）：
 
-### 7.3 绑定流程（D8，方向：网页生码 → QQ 发码给机器人）
+| 操作 | 方法与路径 | 说明 |
+| --- | --- | --- |
+| 获取绑定二维码 | `POST /ilink/bot/get_bot_qrcode?bot_type=3` | body `{"local_token_list":[]}`（本人绑定）；展示 `qrcode_img_content` |
+| 轮询扫码状态 | `GET /ilink/bot/get_qrcode_status?qrcode=...` | 长轮询 35s；`wait/scaned/confirmed/expired/need_verifycode/verify_code_blocked`；`confirmed` 返回 `bot_token, ilink_bot_id, baseurl, ilink_user_id` |
+| 长轮询收消息 | `POST /ilink/bot/getupdates` | `get_updates_buf` 游标回传；`msgs[]` 含 `message_id/create_time_ms/from_user_id/context_token/item_list` |
+| 发送文本 | `POST /ilink/bot/sendmessage` | `msg{to_user_id, client_id, message_type:2, message_state:2, context_token, item_list:[{type:1,text_item:{text}}]}` |
+| 输入状态 | `POST /ilink/bot/getconfig` + `sendtyping` | 可选 |
+| 生命周期 | `POST /ilink/bot/msg/notifystart|notifystop` | 连接建立/停止时调用 |
+
+公共请求头：`AuthorizationType: ilink_bot_token`、`Authorization: Bearer <bot_token>`、`X-WECHAT-UIN`（随机 uint32 十进制转 base64）、`iLink-App-Id: bot`、`iLink-App-ClientVersion`（按 `0x00MMNNPP` 编码）；鉴权请求带 `base_info{channel_version, bot_agent}`。`channel_version` 跟随官方 openclaw-weixin 插件当前版本（三段数字，可带后缀），避免版本门槛。
+
+### 7.3 网页扫码绑定（D11 核心）
 
 ```
-1. 用户在设置页【生成绑定码】→ 得 6 位一次性码（10 分钟有效，同时仅一个有效码）
-2. 用户用自己的手机 QQ 向机器人私聊发送：绑定 123456
-3. 机器人校验：码存在且未过期 → [事务] 写 channel_identities(channel,bot_id,openid) + 清码
-   → 回执"绑定成功"；码无效/过期 → 回执"绑定码无效或已过期，请在网页重新生成"
-4. 未绑定身份发送非绑定消息 → 不记账，回复绑定指引（含操作步骤，不含码本身）
+设置页【微信渠道】→ 点【扫码绑定】
+→ 后端创建 bind session（goroutine）：POST get_bot_qrcode → 生成二维码 PNG 返回前端展示
+→ 后端循环 GET get_qrcode_status（35s 长轮询；expired 自动换码 ≤3 次）
+   前端每 2s 查 /api/wechat/bind/status 显示：等待扫码 / 已扫码 / 需要输入 PIN / 成功 / 失败
+   need_verifycode → 前端弹输入框，用户填手机上显示的数字 → 下次轮询带 verify_code
+→ confirmed：bot_token/baseurl/ilink_bot_id/ilink_user_id 写 settings（token 打码）
+   + channel_identities 落行（单用户：扫码人即账本主人，自动绑定）
+   + notifyStart → 启动收消息循环
 ```
 
-- 码的生成与校验都在服务端，陌生人无法猜测（6 位、10 分钟、单次）；绑定消息本身也走 [事务A] 幂等落库，重放不会二次绑定。
-- `绑定` 前缀同时用于 L1 意图层，与纯数字草稿回复（金额补充）天然区分。
+- 重绑定/换绑：重新走同一流程；`bot_token` 失效（-14 或 401）时渠道状态置"已断开，请重新扫码"。
+- 二维码渲染：后端 `skip2/go-qrcode`（纯 Go）把 `qrcode_img_content` 渲染为 PNG。
 
-### 7.4 Webhook 备用
+### 7.4 收发闭环（复用 inbox 架构）
 
-`POST /qq/callback` 独立路由：ed25519 验签（原始 body）→ 事务A 落库 → 200。**该路径在 反向代理 中豁免认证**（验签即认证，§13）。M3.5 实现，默认不挂路由。
+```
+getupdates 长轮询 goroutine
+ └─ 每条 msg → [事务A] INSERT OR IGNORE inbound_events(channel='wechat', bot_id=ilink_bot_id,
+     conversation_id=session_id, message_id, context_token) —— 幂等
+ worker（单 goroutine，事务B/C/D 与原设计完全一致）
+ └─ parsing.Pipeline.ParseMessage → ledger 入账/草稿 → outbound_replies 入队
+ 回执 worker → sendmessage（带该事件落库的 context_token）
+```
 
----
+- 回复窗口：iLink 无 60 分钟硬限制，但 `context_token` 随会话过期；回执退避策略保留（5s/30s/5m），-14/401 → 停止队列并置渠道"需重扫"。
+- `-14`（会话过期）：立即停止轮询，暂停 1h 后尝试恢复；恢复失败保持"需重扫"状态。绝不高频重试。
+- 群聊消息（`group_id` 非空）首版忽略（单人记账用私聊）。
+
+### 7.5 风险与边界（诚实评估）
+
+- iLink 是官方授权通道（有服务条款、专用域名、公开协议文档），远优于 Web/iPad/Hook 等逆向方案；但腾讯保留管控权，协议层就设计了 -14 暂停机制。
+- 本项目使用模式（单用户、低频、被动回复、不发群发）为最低风险用法。
+- `channel_version` 过高会被拒：实现为可配置项 + 跟随官方插件版本的默认值。
+- 不能主动推送：月结提醒等推送类功能不可做（需用户先发消息）——写入产品约束。
 
 ## 8. Web API 规格（`/api`，无应用登录，认证边界在反代 D6）
 
@@ -345,7 +379,10 @@ type Replier interface { Reply(ctx, InboundEvent, text string) error }
 | PUT | `/api/settings` | 保存配置；secret 字段缺省/空 = 保持不变；保存后热重建模型客户端与渠道连接器 |
 | POST | `/api/settings/test-llm` | 用当前配置发一次真实解析探测，返回延迟与校验结果 |
 | POST | `/api/settings/test-qq` | QQ 凭证连通性测试（获取 token） |
-| POST | `/api/bind-codes` | 生成一次性绑定码（10 分钟有效） |
+| POST | `/api/wechat/bind/start` | 开始扫码绑定：返回二维码 PNG + session id |
+| GET | `/api/wechat/bind/status` | 绑定会话状态（等待扫码/已扫码/need_verifycode/成功/失败） |
+| POST | `/api/wechat/bind/verify` | 提交 PIN 数字（need_verifycode 时） |
+| POST | `/api/wechat/unbind` | 解绑（notifyStop + 清 token） |
 | POST | `/api/parse-try` | 解析试金石（不写库） |
 | GET | `/healthz`（进程+DB）/ `/readyz`（含 QQ 状态） | 健康检查，建议仅内网可达 |
 
@@ -360,7 +397,7 @@ type Replier interface { Reply(ctx, InboundEvent, text string) error }
 - **月度概览**：收支结余三卡 + CSS 分类占比条形。
 - **设置**（D5/D6/D8 落点）：
   - 模型服务：Base URL、API Key（打码显示，留空不改）、模型名、思考强度（off/low/medium/high）、超时、【测试连接】；
-  - QQ 渠道：AppID、AppSecret（同上）、接入方式、【测试连接】、【生成绑定码】（显示码 + 操作指引"用 QQ 发送：绑定 XXXXXX"）；
+  - 微信渠道：扫码绑定（二维码弹层 + 状态轮询 + PIN 输入）、连接状态（最后收消息时间）、解绑按钮；
   - 分类管理；
   - 数据保留：原文/回执保留天数；
   - 运行状态：QQ 连接状态、最后收消息时间、待处理事件/草稿/回执数、最近错误。
@@ -380,7 +417,8 @@ type Replier interface { Reply(ctx, InboundEvent, text string) error }
 | `llm.model` | — | 当前 `glm-5.3-flash` |
 | `llm.effort` | `low` | `off`→`thinking:{type:disabled}`，`low/medium/high`→`reasoning_effort` |
 | `llm.timeout_ms` | 15000 | 单次解析超时 |
-| `qq.app_id` / `qq.app_secret` / `qq.transport` | — | 同规则打码 |
+| `wechat.bot_token` / `wechat.baseurl` / `wechat.ilink_bot_id` / `wechat.ilink_user_id` | — | 扫码绑定后写入；token 打码，PUT 缺省不改 |
+| `wechat.channel_version` | 跟随官方插件 | iLink 上报版本，过高会被拒 |
 | `retention.raw_days` / `retention.reply_days` | 14 / 7 | 清理任务按此执行（仅清理原文与回执记录，非备份） |
 
 **环境变量（仅进程级 + 首次启动种子值；种子只在对应 settings 键不存在时写入，之后以设置页为准）**：
@@ -390,7 +428,7 @@ type Replier interface { Reply(ctx, InboundEvent, text string) error }
 | `DATA_DIR` | 是 | SQLite 数据目录（容器内 `/data`，卷挂载；须位于 部署主机 快照策略覆盖范围） |
 | `LISTEN_ADDR` | 否 | 默认 `:8080`，**仅内网/容器网络可达** |
 | `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` / `LLM_EFFORT` | 否 | 首启种子；本地开发放 gitignored `.env` |
-| `QQ_APP_ID` / `QQ_APP_SECRET` | 否 | 首启种子 |
+| ~~`QQ_APP_ID` / `QQ_APP_SECRET`~~ | — | 已随 QQ 渠道废弃 |
 | `TZ_NAME` | 否 | 固定 `Asia/Shanghai`（tzdata 编译进二进制） |
 
 运行日志只记事件编号、状态、耗时；不落密钥、不落 openid 全文、业务正文仅存待处理窗口（`raw_text` 14 天清理）。
@@ -438,8 +476,7 @@ compose 单服务：volume 挂 `DATA_DIR`、日志轮转 10mb×3、nonroot、HEA
 | M0（0.5d） | Go 环境、骨架、迁移框架、Makefile、`.env` 种子 | `make check` 绿 | 已动工 |
 | M1（2-3d） | 基础账本 + API + 三页网页（含设置页/配置热更新） | 手机新增/编辑/撤销；统计=导出；改模型配置即时生效且 Key 打码 | 无 |
 | M2（2-3d） | 解析引擎 + 全量测试 + 试金石页 | §6.3 全部用例通过；歧义零误写；glm-5.3-flash 真连回归（probe 脚本） | 无（D2 已定） |
-| M3（1-2d） | QQ 闭环：WS、绑定、队列、回执、恢复 | 真机一句入账回编号；同事件重放只记一次；同文两条各记一笔；重启恢复 | 用户提供沙箱机器人凭证（设置页录入） |
-| M3.5 | Webhook 验签器（默认不挂路由） | 代码+单测通过 | — |
+| M3（2-3d） | 微信闭环：iLink 客户端、扫码绑定、收发队列、-14 处理 | 手机微信发一句入账回编号；同事件重放只记一次；同文两条各记一笔；重启恢复；断开需重扫提示 | 无外部前置（手机微信 iOS 8.0.70+ 即可） |
 | M4 | 部署主机 部署 + 验收记录 | compose 起服务；核对清单全过；反向代理 认证路由生效 | M1-M3、反向代理 配置 |
 | 二期 | 微信（OpenClaw 独立部署 + 薄桥接） | 与 QQ 同账本 | M4 后另立计划 |
 
@@ -459,7 +496,7 @@ compose 单服务：volume 挂 `DATA_DIR`、日志轮转 10mb×3、nonroot、HEA
 | 应用无第二道认证，反代误配即全暴露 | 部署核对清单含"外网直连 8080 必须不可达"检查；`Sec-Fetch-Site` 校验兜底 CSRF |
 | settings 明文存密钥 | 部署主机 数据目录与快照访问权限管控；二期可选 env 主密钥加密 |
 | 仅靠 部署主机 快照容灾，快照间隔内数据可能丢失 | 用户已确认接受（D9）；二期可加手动 backup 按钮 |
-| QQ 后台关 WS 或加出口 IP 白名单 | 阶段一真机验证；Webhook 备用实现备好；极端情况公网轻量入口暂存 + 部署主机 出站领取 |
+| 微信 iLink 服务变更/版本门槛 | channel_version 可配置并跟随官方插件；-14/401 明确降级为"需重扫"状态；解析与网页记账不受渠道故障影响 |
 | 被动回复 60 分钟窗口 | 重试总窗 55min，超窗 `dropped_window` 网页可见 |
 | 模型输出不稳定 | 后端不信模型金额/日期/方向；校验失败整批 pending；设置页可即时换模型/强度 |
 | 开发环境 低资源 | 低并行构建；镜像最后构建一次 |
