@@ -81,9 +81,9 @@ func (in *TxnInput) validate() error {
 		return validErr("交易时刻格式必须是 HH:MM")
 	}
 	switch in.Source {
-	case "manual", "qq", "web_parse_draft":
+	case "manual", "wechat", "web_parse_draft":
 	default:
-		return validErr("source 必须是 manual|qq|web_parse_draft")
+		return validErr("source 必须是 manual|wechat|web_parse_draft")
 	}
 	return nil
 }

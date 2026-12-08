@@ -49,12 +49,15 @@ func ReplaceClient(c *llm.Client) {
 	modelClient = c
 }
 
-// clientFor 返回当前客户端；未配置返回 nil。
-func clientFor() *llm.Client {
+// ClientFor 返回当前客户端；未配置返回 nil（parsing.Pipeline.ClientFor 用）。
+func ClientFor() *llm.Client {
 	clientMu.RLock()
 	defer clientMu.RUnlock()
 	return modelClient
 }
+
+// clientFor 内部别名。
+func clientFor() *llm.Client { return ClientFor() }
 
 // BuildClientFromSettings 从 settings 当前值构建客户端；必填项缺失返回 nil。
 func BuildClientFromSettings(get func(string) string) *llm.Client {

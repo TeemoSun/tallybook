@@ -202,7 +202,7 @@ func TestMonthStatsBreakdown(t *testing.T) {
 
 func TestExportCSV(t *testing.T) {
 	s := newLedger(t)
-	mustCreate(t, s, ledger.TxnInput{Direction: ledger.Expense, AmountCents: 2850, CategoryID: catID(t, s, "expense", "餐饮"), TxnDate: "2026-12-06", TxnTime: "12:30", Source: "qq", Note: "午饭", PaymentMethod: "支付宝"})
+	mustCreate(t, s, ledger.TxnInput{Direction: ledger.Expense, AmountCents: 2850, CategoryID: catID(t, s, "expense", "餐饮"), TxnDate: "2026-12-06", TxnTime: "12:30", Source: "wechat", Note: "午饭", PaymentMethod: "支付宝"})
 
 	data, err := s.ExportCSV("2026-12")
 	if err != nil {

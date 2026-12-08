@@ -50,6 +50,13 @@ func NewRouter(store *settings.Store, ledgerSvc *ledger.Service) http.Handler {
 	mux.HandleFunc("POST /api/parse-try", d.handleParseTry)
 	mux.HandleFunc("POST /api/settings/test-llm", d.handleTestLLM)
 
+	// 微信渠道（M3）
+	mux.HandleFunc("POST /api/wechat/bind/start", handleWechatBindStart)
+	mux.HandleFunc("GET /api/wechat/bind/status", handleWechatBindStatus)
+	mux.HandleFunc("POST /api/wechat/bind/verify", handleWechatBindVerify)
+	mux.HandleFunc("POST /api/wechat/unbind", handleWechatUnbind)
+	mux.HandleFunc("GET /api/overview", handleOverview)
+
 	// 前端静态资源 + SPA fallback（go:embed）。
 	// 不带方法限定，让 /api/ 前缀路由（更具体）自然优先。
 	mux.Handle("/", web.Handler())
