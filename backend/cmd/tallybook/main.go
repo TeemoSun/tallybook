@@ -92,6 +92,10 @@ func run() error {
 		log.Printf("startup recover: %v", err)
 	}
 
+	// deps 先建：连接器通过带锁 holder 注入，换绑/回执两侧并发安全。
+	deps := &webapi.WechatDeps{Manager: nil, Store: inboxStore, Settings: store}
+	webapi.SetWechatDeps(deps)
+
 	var conn *wechat.Connector
 	if tok := store.Get("wechat.bot_token"); tok != "" {
 		conn = wechat.NewConnector(tok, store.Get("wechat.baseurl"), store.Get("wechat.channel_version"),
@@ -116,6 +120,7 @@ func run() error {
 			})
 		conn.SetBotID(store.Get("wechat.ilink_bot_id"))
 		conn.Start(ctx)
+		deps.SetConn(conn)
 	}
 
 	var bindMgr *wechat.Manager
@@ -147,30 +152,24 @@ func run() error {
 				})
 			conn.SetBotID(res.BotID)
 			conn.Start(ctx)
-			// 重设连接器引用与回执发送函数
-			webapi.SetWechatDeps(&webapi.WechatDeps{
-				Manager: bindMgr, Conn: conn, Store: inboxStore, Settings: store,
-			})
+			// 原子替换连接器（旧连接器已 Stop 并等待退出）
+			deps.SetConn(conn)
 			return nil
 		},
 		NewClient: func(baseURL, token, cv string) *wechat.Client {
 			return wechat.New(baseURL, token, cv)
 		},
 	}
-	webapi.SetWechatDeps(&webapi.WechatDeps{
-		Manager: bindMgr, Conn: conn, Store: inboxStore, Settings: store,
-	})
+	deps.Manager = bindMgr
 
-	// 回执发送函数（经当前连接器）。
+	// 回执发送函数（经当前连接器，带锁读取）。
 	// 渠道失效返回 ErrSessionLost：回执 worker 冻结队列（不计 attempts），恢复后自动续跑。
 	inboxStore.SendReply = func(sctx context.Context, toUser, ctxToken, text string) error {
-		if conn == nil {
+		c := deps.GetConn()
+		if c == nil || c.NeedRescan() {
 			return inbox.ErrSessionLost
 		}
-		if conn.NeedRescan() {
-			return inbox.ErrSessionLost
-		}
-		return conn.Send(sctx, toUser, ctxToken, text)
+		return c.Send(sctx, toUser, ctxToken, text)
 	}
 
 	// 后台 worker。

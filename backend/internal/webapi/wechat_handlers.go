@@ -12,18 +12,34 @@ import (
 )
 
 // WechatDeps 汇总微信渠道的运行时组件（main 装配后注入）。
+// Conn 的读写必须走 GetConn/SetConn：换绑在后台 goroutine 重建连接器，
+// HTTP handler 与回执 worker 并发读，裸指针是数据竞争（评审 A1）。
 type WechatDeps struct {
-	mu       sync.Mutex
+	mu       sync.RWMutex
+	conn     *wechat.Connector
 	Manager  *wechat.Manager
-	Conn     *wechat.Connector
 	Store    *inbox.Store
 	Settings *settings.Store
 }
 
 var wechatDeps *WechatDeps
 
-// SetWechatDeps 由 main 装配。
+// SetWechatDeps 由 main 装配（仅启动时调用一次）。
 func SetWechatDeps(d *WechatDeps) { wechatDeps = d }
+
+// GetConn 返回当前连接器（可能为 nil：未绑定）。
+func (d *WechatDeps) GetConn() *wechat.Connector {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return d.conn
+}
+
+// SetConn 原子替换连接器（换绑时调用；旧连接器应已 Stop 并等待退出）。
+func (d *WechatDeps) SetConn(c *wechat.Connector) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.conn = c
+}
 
 // handleWechatBindStart 开始扫码绑定。
 func handleWechatBindStart(w http.ResponseWriter, r *http.Request) {
@@ -56,10 +72,10 @@ func handleWechatBindStatus(w http.ResponseWriter, _ *http.Request) {
 	phase, reason := wechatDeps.Manager.Status()
 	var connected, needRescan bool
 	var lastErr string
-	if wechatDeps.Conn != nil {
-		connected = wechatDeps.Conn.Healthy()
-		needRescan = wechatDeps.Conn.NeedRescan()
-		lastErr = wechatDeps.Conn.LastError()
+	if conn := wechatDeps.GetConn(); conn != nil {
+		connected = conn.Healthy()
+		needRescan = conn.NeedRescan()
+		lastErr = conn.LastError()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"phase":       phase,
@@ -92,11 +108,12 @@ func handleWechatBindVerify(w http.ResponseWriter, r *http.Request) {
 
 // handleWechatUnbind 解绑。
 func handleWechatUnbind(w http.ResponseWriter, _ *http.Request) {
-	if wechatDeps == nil || wechatDeps.Conn == nil {
+	conn := wechatDeps.GetConn()
+	if wechatDeps == nil || conn == nil {
 		writeErr(w, http.StatusServiceUnavailable, "微信渠道未装配")
 		return
 	}
-	wechatDeps.Conn.Stop()
+	conn.Stop()
 	// 清 token（保留 channel_version）
 	if err := wechatDeps.Settings.Update(map[string]string{
 		"wechat.bot_token": "", "wechat.ilink_bot_id": "", "wechat.ilink_user_id": "",
@@ -116,10 +133,10 @@ func handleOverview(w http.ResponseWriter, _ *http.Request) {
 	var connected bool
 	var needRescan bool
 	var lastErr string
-	if wechatDeps.Conn != nil {
-		connected = wechatDeps.Conn.Healthy()
-		needRescan = wechatDeps.Conn.NeedRescan()
-		lastErr = wechatDeps.Conn.LastError()
+	if conn := wechatDeps.GetConn(); conn != nil {
+		connected = conn.Healthy()
+		needRescan = conn.NeedRescan()
+		lastErr = conn.LastError()
 	}
 	events, drafts, replies, err := wechatDeps.Store.PendingCount()
 	if err != nil {

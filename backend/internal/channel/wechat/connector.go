@@ -21,6 +21,7 @@ type Connector struct {
 	cancel      context.CancelFunc
 	running     bool
 	botIDValue  string
+	stopped     chan struct{}
 }
 
 // InboundEvent 是归一化入站事件（与 channel 抽象一致）。
@@ -54,11 +55,13 @@ func (c *Connector) Start(ctx context.Context) {
 	c.running = true
 	c.healthy = true
 	c.needRescan = false
+	c.stopped = make(chan struct{})
 	runCtx, cancel := context.WithCancel(ctx)
 	c.cancel = cancel
 	c.mu.Unlock()
 
 	go func() {
+		defer close(c.stopped)
 		defer func() {
 			c.mu.Lock()
 			c.running = false
@@ -70,14 +73,23 @@ func (c *Connector) Start(ctx context.Context) {
 	}()
 }
 
-// Stop 停止循环。
+// Stop 停止循环并等待其退出（换绑时保证旧 loop 不再跑）。
 func (c *Connector) Stop() {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.cancel != nil {
-		c.cancel()
-	}
+	cancel := c.cancel
+	stopped := c.stopped
 	c.healthy = false
+	c.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if stopped != nil {
+		select {
+		case <-stopped:
+		case <-time.After(5 * time.Second):
+			log.Printf("wechat: Stop 等待循环退出超时")
+		}
+	}
 }
 
 // Healthy 渠道健康。

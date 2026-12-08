@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, centsToYuan, todayStr, yuanToCents } from './api'
 import type { Category, MonthStats, Transaction, TxnInput } from './types'
 import { Input, Row, Select, Sheet, TabBar } from './ui'
@@ -317,10 +317,23 @@ function TxSheet({
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+  // 竞态防护：保存响应迟到时若 Sheet 已被用户关闭（可能已打开另一笔的编辑），
+  // 丢弃结果，避免误关新弹层（评审 A2）。
+  const openRef = useRef(open)
+  useEffect(() => {
+    openRef.current = open
+  }, [open])
 
   useEffect(() => {
     if (!open) return
-    void api.categories().then((d) => setCategories(d.items.filter((c) => c.enabled)))
+    void api.categories()
+      .then((d) => {
+        if (!openRef.current) return
+        setCategories(d.items.filter((c) => c.enabled))
+      })
+      .catch(() => {
+        /* 分类拉取失败：下拉框为空但可留空提交 */
+      })
   }, [open])
 
   useEffect(() => {
@@ -330,6 +343,7 @@ function TxSheet({
       setDirection(tx.direction)
       setAmount(centsToYuan(tx.amount_cents))
       setCategoryId(tx.category_id ? String(tx.category_id) : '')
+      // 记录编辑前的分类 id：若已停用，把它并入选项避免显示与提交不一致（评审 A3）
       setDate(tx.txn_date)
       setTime(tx.txn_time ?? '')
       setPayment(tx.payment_method ?? '')
@@ -345,7 +359,14 @@ function TxSheet({
     }
   }, [open, tx, month])
 
-  const dirCategories = categories.filter((c) => c.direction === direction)
+  const editingCatMissing =
+    tx?.category_id != null && !categories.some((c) => c.id === tx.category_id)
+  const dirCategories = [
+    ...(editingCatMissing && tx?.category_id != null
+      ? [{ id: tx.category_id, direction: tx.direction, name: `${tx.category_name}（已停用）`, sort: 0, enabled: false }]
+      : []),
+    ...categories.filter((c) => c.direction === direction),
+  ]
 
   async function submit() {
     setError('')
@@ -370,7 +391,9 @@ function TxSheet({
       } else {
         await api.createTx(input)
       }
-      onSaved()
+      if (openRef.current) {
+        onSaved()
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {
