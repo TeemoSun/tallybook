@@ -50,16 +50,23 @@ type Manager struct {
 	NewClient   func(baseURL, token, channelVersion string) *Client
 }
 
-// StartBind 创建新的绑定会话（已有会话在跑则拒绝）。
+// StartBind 创建新的绑定会话；已有会话在跑则先取消（单用户：以最后一次点击为准）。
 func (m *Manager) StartBind(ctx context.Context, channelVersion string) (string, []byte, error) {
 	m.mu.Lock()
 	if s := m.session; s != nil {
 		select {
 		case <-s.done:
-			m.session = nil // 已结束，允许新建
+			m.session = nil // 已结束
 		default:
+			// 仍在运行：取消并等其退出
+			s.cancel()
 			m.mu.Unlock()
-			return "", nil, fmt.Errorf("已有绑定会话进行中，请先完成或等待过期")
+			select {
+			case <-s.done:
+			case <-time.After(3 * time.Second):
+			}
+			m.mu.Lock()
+			m.session = nil
 		}
 	}
 	m.mu.Unlock()
