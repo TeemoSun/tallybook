@@ -76,7 +76,8 @@ jobs:
           app_root="tallybook-ci-root"
           app_nonroot="tallybook-ci-nonroot"
           tmp_data="$(mktemp -d)"
-          trap 'docker rm -f "$app_root" "$app_nonroot" >/dev/null 2>&1 || true; docker network rm "$net" >/dev/null 2>&1 || true; docker run --rm -v "$tmp_data:/d" alpine:3.21 rm -rf /d/data >/dev/null 2>&1 || true; rm -rf "$tmp_data" >/dev/null 2>&1 || true' EXIT
+          tmp_data_1000="$(mktemp -d)"
+          trap 'docker rm -f "$app_root" "$app_nonroot" >/dev/null 2>&1 || true; docker network rm "$net" >/dev/null 2>&1 || true; rm -rf "$tmp_data" "$tmp_data_1000" >/dev/null 2>&1 || true' EXIT
           docker network create "$net"
 
           # 默认用户（distroless nonroot，uid 65532）
@@ -97,18 +98,17 @@ jobs:
           [ "$code" = "403" ]
           docker rm -f "$app_root"
 
-          # 显式 UID 1000（部署主机 常见用户态）写同一数据卷
-          docker run --rm -v "$tmp_data:/d" alpine:3.21 chown -R 1000:1000 /d
+          # 显式 UID 1000（部署主机 常见用户态）：全新数据卷首次写
           docker run -d --name "$app_nonroot" --user 1000:1000 --network "$net" -p 127.0.0.1:18087:8080 \
-            -v "$tmp_data:/data" \
+            -v "$tmp_data_1000:/data" \
             tallybook:ci-smoke
           for i in $(seq 1 75); do
             status=$(docker inspect -f '{{.State.Health.Status}}' "$app_nonroot" 2>/dev/null || echo starting)
             [ "$status" = "healthy" ] && break
-            if [ $((i % 10)) = 0 ]; then docker logs --tail 5 "$app_nonroot" 2>&1 | sed 's/^/  [nonroot-log] /' || true; fi
+            if [ $((i % 15)) = 0 ]; then docker logs --tail 10 "$app_nonroot" 2>&1 | sed 's/^/  [nonroot-log] /' || true; fi
             sleep 1
           done
-          docker logs --tail 20 "$app_nonroot" 2>&1 | sed 's/^/  [nonroot-log] /' || true
+          docker logs --tail 30 "$app_nonroot" 2>&1 | sed 's/^/  [nonroot-log] /' || true
           [ "$(docker inspect -f '{{.State.Health.Status}}' "$app_nonroot" 2>/dev/null || echo none)" = "healthy" ]
           curl -fsS http://127.0.0.1:18087/healthz | grep -q '"ok"'
 
