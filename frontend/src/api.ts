@@ -73,6 +73,33 @@ export const api = {
   testLLM(): Promise<{ ok: boolean; latency_ms?: number; intent?: string; items?: number; error?: string }> {
     return request('/api/settings/test-llm', { method: 'POST' })
   },
+  wechatBindStart(): Promise<Blob> {
+    return fetch('/api/wechat/bind/start', { method: 'POST' }).then(async (r) => {
+      if (!r.ok) {
+        const t = await r.text()
+        throw new Error(t || `HTTP ${r.status}`)
+      }
+      return r.blob()
+    })
+  },
+  wechatBindStatus(): Promise<{ phase: string; reason?: string; connected: boolean; need_rescan: boolean; last_error?: string }> {
+    return request('/api/wechat/bind/status')
+  },
+  wechatBindVerify(code: string): Promise<void> {
+    return request('/api/wechat/bind/verify', { method: 'POST', body: JSON.stringify({ code }) })
+  },
+  wechatUnbind(): Promise<void> {
+    return request('/api/wechat/unbind', { method: 'POST' })
+  },
+  overview(): Promise<{
+    wechat: { connected: boolean; need_rescan: boolean; last_error: string }
+    last_event_at?: string | null
+    pending_events: number
+    pending_drafts: number
+    pending_replies: number
+  }> {
+    return request('/api/overview')
+  },
 }
 
 export function centsToYuan(cents: number): string {

@@ -54,11 +54,19 @@ func handleWechatBindStatus(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	phase, reason := wechatDeps.Manager.Status()
-	connected := wechatDeps.Conn != nil && !wechatDeps.Conn.NeedRescan() && wechatDeps.Conn.Healthy()
+	var connected, needRescan bool
+	var lastErr string
+	if wechatDeps.Conn != nil {
+		connected = wechatDeps.Conn.Healthy()
+		needRescan = wechatDeps.Conn.NeedRescan()
+		lastErr = wechatDeps.Conn.LastError()
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"phase":     phase,
-		"reason":    reason,
-		"connected": connected,
+		"phase":       phase,
+		"reason":      reason,
+		"connected":   connected,
+		"need_rescan": needRescan,
+		"last_error":  lastErr,
 	})
 }
 

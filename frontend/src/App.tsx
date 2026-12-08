@@ -545,7 +545,7 @@ function SettingsPage() {
     <main className="page">
       <h1 className="large-title">设置</h1>
       <LlmSettings />
-      <QQSettings />
+      <WechatSettings />
       <CategorySettings />
       <RetentionSettings />
       <h2 style={{ fontSize: 17, fontWeight: 600, margin: '6px 2px 10px' }}>解析试金石</h2>
@@ -624,34 +624,148 @@ function LlmSettings() {
   )
 }
 
-const qqKeys = [
-  { key: 'qq.app_id', label: 'AppID' },
-  { key: 'qq.app_secret', label: 'AppSecret' },
-  { key: 'qq.transport', label: '接入方式' },
-] as const
+// 微信渠道：扫码绑定 + 连接状态
+function WechatSettings() {
+  const [status, setStatus] = useState<{ connected: boolean; need_rescan: boolean; last_error: string } | null>(null)
+  const [binding, setBinding] = useState(false)
+  const [qrURL, setQrURL] = useState('')
+  const [bindPhase, setBindPhase] = useState('')
+  const [bindReason, setBindReason] = useState('')
+  const [pinNeeded, setPinNeeded] = useState(false)
+  const [pin, setPin] = useState('')
+  const [error, setError] = useState('')
 
-function QQSettings() {
-  const g = useSettingsGroup(qqKeys.map((k) => k.key))
+  // 状态轮询：绑定中高频，平时低频
+  useEffect(() => {
+    let stop = false
+    async function tick() {
+      try {
+        const st = await api.wechatBindStatus()
+        if (stop) return
+        setStatus({ connected: st.connected, need_rescan: st.need_rescan, last_error: st.last_error ?? '' })
+        if (binding) {
+          setBindPhase(st.phase)
+          setBindReason(st.reason ?? '')
+          if (st.phase === 'need_verifycode') setPinNeeded(true)
+          if (st.phase === 'confirmed' || st.phase === 'failed') {
+            setBinding(false)
+            setQrURL('')
+            setPinNeeded(false)
+          }
+        }
+      } catch {
+        /* 忽略瞬时错误 */
+      }
+    }
+    void tick()
+    const t = setInterval(tick, binding ? 1500 : 8000)
+    return () => {
+      stop = true
+      clearInterval(t)
+    }
+  }, [binding])
+
+  async function startBind() {
+    setError('')
+    setBindPhase('')
+    setBindReason('')
+    setPinNeeded(false)
+    setBinding(true)
+    try {
+      const blob = await api.wechatBindStart()
+      setQrURL(URL.createObjectURL(blob))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+      setBinding(false)
+    }
+  }
+
+  async function submitPin() {
+    if (!pin.trim()) return
+    try {
+      await api.wechatBindVerify(pin.trim())
+      setPin('')
+      setPinNeeded(false)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  async function unbind() {
+    if (!window.confirm('解绑后微信收发将停止，需要重新扫码。确认解绑？')) return
+    try {
+      await api.wechatUnbind()
+      setStatus((s) => (s ? { ...s, connected: false, need_rescan: true } : s))
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  const phaseText: Record<string, string> = {
+    waiting_scan: '等待扫码…',
+    scaned: '已扫码，请在手机上确认',
+    need_verifycode: '请在手机上查看数字并输入',
+    confirmed: '绑定成功 ✓',
+    failed: '绑定失败',
+    expired: '二维码已过期',
+  }
+
   return (
     <>
-      <SettingsGroup title="QQ 渠道" keys={qqKeys} g={g} />
+      <h2 style={{ fontSize: 17, fontWeight: 600, margin: '6px 2px 10px' }}>微信渠道</h2>
       <div className="group">
         <Row>
-          <span className="status-dot" />
+          <span className="status-dot" style={{ background: status?.connected ? 'var(--green)' : 'var(--label-tertiary)' }} />
           <div className="row-main">
-            <div className="row-title">QQ 连接状态</div>
-            <div className="row-sub">未接入（M3 里程碑联调后此处显示最后收消息时间）</div>
+            <div className="row-title">{status?.connected ? '已连接' : '未连接'}</div>
+            <div className="row-sub">
+              {status?.need_rescan
+                ? '会话已过期，请重新扫码'
+                : status?.last_error || '扫码绑定你的微信个人号（官方 Bot 通道）'}
+            </div>
           </div>
-          <span className="badge">M3</span>
-        </Row>
-        <Row>
-          <div className="row-main">
-            <div className="row-title">绑定码</div>
-            <div className="row-sub">绑定流程在 QQ 渠道接入后开放</div>
-          </div>
-          <span className="badge">M3</span>
+          {status?.connected ? (
+            <button className="danger" style={{ color: 'var(--red-text)', fontSize: 14, minHeight: 44 }} onClick={() => void unbind()}>
+              解绑
+            </button>
+          ) : (
+            <button style={{ color: 'var(--blue-text)', fontSize: 15, minHeight: 44 }} onClick={() => void startBind()}>
+              扫码绑定
+            </button>
+          )}
         </Row>
       </div>
+      {error && <div className="inline-error" style={{ margin: '0 2px 12px' }}>{error}</div>}
+      {qrURL && (
+        <div className="group" style={{ padding: 20, textAlign: 'center' }}>
+          <img src={qrURL} alt="绑定二维码" style={{ width: 240, height: 240 }} />
+          <div className="row-sub" style={{ marginTop: 10 }}>
+            {phaseText[bindPhase] ?? '正在获取状态…'} {bindPhase === 'failed' ? bindReason : ''}
+          </div>
+          <div className="row-sub">打开手机微信 → 扫一扫 → 扫此二维码并确认登录</div>
+          {pinNeeded && (
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginTop: 12 }}>
+              <input
+                className="input"
+                style={{ width: 140, textAlign: 'center', letterSpacing: 4 }}
+                inputMode="numeric"
+                maxLength={6}
+                placeholder="6 位数字"
+                value={pin}
+                onChange={(e) => setPin(e.target.value)}
+              />
+              <button className="primary-btn" style={{ width: 'auto', padding: '0 18px', marginTop: 0 }} onClick={() => void submitPin()}>
+                提交
+              </button>
+            </div>
+          )}
+          {!binding ? (
+            <button style={{ color: 'var(--blue-text)', fontSize: 14, minHeight: 44, marginTop: 8 }} onClick={() => setQrURL('')}>
+              关闭
+            </button>
+          ) : null}
+        </div>
+      )}
     </>
   )
 }
