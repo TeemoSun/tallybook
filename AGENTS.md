@@ -64,6 +64,7 @@ make migrate-new NAME=x # 新建迁移文件模板
 
 - **Go**：标准库优先；错误用 `%w` 包装、领域哨兵错误（`ledger.ErrNotFound` 等）配 `errors.Is` 判定；DB 方法带 `Context`；新增魔法数（退避秒数/超时）提成命名常量；日志只含事件编号/状态/耗时，**绝不打印 token/api_key/业务正文**。
 - **迁移**：只增不改——新迁移文件 `migrations/NNNN_*.sql` 顺序执行；改了迁移要同步 `db_test.go` 的 user_version 断言与种子计数。
+- **go:embed 顺序**：`web.go` embed `all:dist`，目录为空则编译失败——任何环境（CI/干净检出）都必须先跑 `pnpm build` 再 vet/test；`dist/.gitkeep` 已入库保底。
 - **前端**：零运行时依赖（无 react-query/ui 库）；异步请求必须带 stale 防护（慢响应不得覆盖新状态）与终态出口（轮询必须有停止条件）；`tokens.css` 的语义变量是唯一颜色来源，彩色小字用 `--blue-text/--red-text/--green-text` 变体（≥4.5:1）；触控目标 ≥44px；类型与后端 JSON 契约逐字段对齐（`types.ts`）。
 - **注释/错误文案**：面向用户的中文字符串（回执、校验错误）用中文；提交信息中文、一行说清"做什么+为什么"。
 - **文案**：回执格式由 `inbox.composeRecordReply` 统一产出（编号+事项+金额+分类），别在调用点手拼。
