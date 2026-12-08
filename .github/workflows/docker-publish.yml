@@ -77,6 +77,8 @@ jobs:
           app_nonroot="tallybook-ci-nonroot"
           tmp_data="$(mktemp -d)"
           tmp_data_1000="$(mktemp -d)"
+          # 容器内非 root uid（65532/1000）需要对数据卷的写权限：runner 目录默认 700
+          chmod 777 "$tmp_data" "$tmp_data_1000"
           trap 'docker rm -f "$app_root" "$app_nonroot" >/dev/null 2>&1 || true; docker network rm "$net" >/dev/null 2>&1 || true; rm -rf "$tmp_data" "$tmp_data_1000" >/dev/null 2>&1 || true' EXIT
           docker network create "$net"
 
