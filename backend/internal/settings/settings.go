@@ -19,6 +19,9 @@ type Spec struct {
 	Secret   bool // GET 时打码；PUT 空值 = 保持不变
 	Required bool // 是否必须有值才能生效（用于 test-llm 等前置检查）
 	Validate func(string) error
+
+	// Clearable=true 时允许传哨兵值 "-" 显式清除（解绑等必须清空的场景）。
+	Clearable bool
 }
 
 var enum = func(options ...string) func(string) error {
@@ -67,10 +70,10 @@ var Specs = []Spec{
 	{Key: "llm.model", Required: true, Validate: nonEmpty},
 	{Key: "llm.effort", Validate: enum("off", "low", "medium", "high")},
 	{Key: "llm.timeout_ms", Validate: intRange(1000, 120000)},
-	{Key: "wechat.bot_token", Secret: true, Validate: nonEmpty},
+	{Key: "wechat.bot_token", Secret: true, Clearable: true, Validate: nonEmpty},
 	{Key: "wechat.baseurl", Validate: validURL},
-	{Key: "wechat.ilink_bot_id", Validate: nonEmpty},
-	{Key: "wechat.ilink_user_id", Validate: nonEmpty},
+	{Key: "wechat.ilink_bot_id", Clearable: true, Validate: nonEmpty},
+	{Key: "wechat.ilink_user_id", Clearable: true, Validate: nonEmpty},
 	{Key: "wechat.channel_version", Validate: nonEmpty},
 	{Key: "retention.raw_days", Validate: intRange(1, 365)},
 	{Key: "retention.reply_days", Validate: intRange(1, 365)},
@@ -176,15 +179,21 @@ func (s *Store) Update(changes map[string]string) error {
 		key, value string
 	}
 	var applied []kv
+	var cleared []string
 	for key, value := range changes {
 		sp, ok := spec(key)
 		if !ok {
 			return fmt.Errorf("unsupported settings key %q", key)
 		}
-		if sp.Secret && strings.TrimSpace(value) == "" {
+		trimmed := strings.TrimSpace(value)
+		if sp.Clearable && trimmed == "-" {
+			cleared = append(cleared, key)
+			continue
+		}
+		if sp.Secret && trimmed == "" {
 			continue // 保持不变
 		}
-		value = strings.TrimSpace(value)
+		value = trimmed
 		if sp.Validate != nil {
 			if err := sp.Validate(value); err != nil {
 				return fmt.Errorf("%s: %w", key, err)
@@ -192,7 +201,7 @@ func (s *Store) Update(changes map[string]string) error {
 		}
 		applied = append(applied, kv{key, value})
 	}
-	if len(applied) == 0 {
+	if len(applied) == 0 && len(cleared) == 0 {
 		return nil
 	}
 	tx, err := s.db.Begin()
@@ -205,6 +214,12 @@ func (s *Store) Update(changes map[string]string) error {
 			`INSERT INTO settings(key, value, updated_at) VALUES(?,?,?)
 			 ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`,
 			a.key, a.value, now); err != nil {
+			tx.Rollback()
+			return err
+		}
+	}
+	for _, k := range cleared {
+		if _, err := tx.Exec(`DELETE FROM settings WHERE key=?`, k); err != nil {
 			tx.Rollback()
 			return err
 		}
