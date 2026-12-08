@@ -63,21 +63,44 @@ export function Sheet({
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return
+    // 焦点管理：打开时移入弹层、Tab 循环封闭、关闭时归还触发元素（评审 C1）
+    const prevFocus = document.activeElement as HTMLElement | null
+    const sheet = ref.current
+    sheet?.focus()
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape') {
+        onClose()
+        return
+      }
+      if (e.key === 'Tab' && sheet) {
+        const focusables = sheet.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        )
+        if (focusables.length === 0) return
+        const first = focusables[0]
+        const last = focusables[focusables.length - 1]
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault()
+          last.focus()
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault()
+          first.focus()
+        }
+      }
     }
     document.addEventListener('keydown', onKey)
     document.body.style.overflow = 'hidden'
     return () => {
       document.removeEventListener('keydown', onKey)
       document.body.style.overflow = ''
+      prevFocus?.focus()
     }
   }, [open, onClose])
 
   if (!open) return null
   return (
     <div className="sheet-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="sheet" role="dialog" aria-modal="true" aria-label={title} ref={ref}>
+      <div className="sheet" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref}>
         <div className="sheet-grabber" />
         <div className="sheet-header">
           <button className="sheet-cancel" onClick={onClose}>

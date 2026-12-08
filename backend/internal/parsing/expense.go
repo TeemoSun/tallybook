@@ -16,16 +16,13 @@ type Entry struct {
 	PaymentHint  string `json:"payment_hint,omitempty"`
 	Note         string `json:"note,omitempty"`
 	Evidence     string `json:"evidence,omitempty"` // 金额原文片段
-	HasDate      bool   `json:"-"`
 	Date         string `json:"date,omitempty"`
-	HasTime      bool   `json:"-"`
 	Time         string `json:"time,omitempty"`
 }
 
 // Expense 是 L2 对整条消息的解析结果。
 type Expense struct {
 	Entries    []Entry
-	BatchID    string   // 多笔时非空
 	TotalOf    []string // 合计条目保留的分项备注
 	Clarify    string   // 非空 = 需要澄清（此时 Entries 应被忽略）
 	IsPlan     bool     // 计划/预算
@@ -33,7 +30,6 @@ type Expense struct {
 }
 
 var (
-	reAmountToken   = regexp.MustCompile(`[0-9][0-9,]*(?:\.[0-9]+)?(?:元|块|圆)?|零一二两三四五六七八九十百千万]+(?:元|块|圆|角|毛|分)|[0-9]+(?:元|块)??[零一二两三四五六七八九十]+(?:角|毛|分)?`)
 	rePayMethod     = regexp.MustCompile(`支付宝|微信|现金|银行卡|信用卡|花呗|扫码|刷卡`)
 	rePlanWords     = regexp.MustCompile(`打算|准备|想要|预算|计划|到时候|到时候再说|如果.*就|等.*再`)
 	reTransferWords = regexp.MustCompile(`转账|转给|转了|汇款|还款|还信用卡|还贷|还花呗|退款|退了|报销`)
@@ -90,8 +86,8 @@ func ParseExpense(text string, nowText string) Expense {
 			Entries: []Entry{{
 				AmountCents: cents, Direction: "expense", PaymentHint: pay,
 				Note: note, Evidence: amounts[0].raw,
-				HasDate: dateHit.Date != "", Date: dateHit.Date,
-				HasTime: timeHit.Time != "", Time: timeHit.Time,
+				Date: dateHit.Date,
+				Time: timeHit.Time,
 			}},
 			TotalOf: items,
 		}
@@ -117,8 +113,8 @@ func ParseExpense(text string, nowText string) Expense {
 			Entries: []Entry{{
 				AmountCents: cents, Direction: detectDirection(remainder), CategoryHint: detectCategory(remainder), PaymentHint: pay,
 				Note: note, Evidence: amounts[0].raw,
-				HasDate: dateHit.Date != "", Date: dateHit.Date,
-				HasTime: timeHit.Time != "", Time: timeHit.Time,
+				Date: dateHit.Date,
+				Time: timeHit.Time,
 			}},
 		}
 	}
@@ -127,7 +123,7 @@ func ParseExpense(text string, nowText string) Expense {
 	if len(amounts) > 1 && !totalMode {
 		entries, ok := splitMultiEntries(s, remainder, amounts, pay, dateHit, timeHit)
 		if ok {
-			return Expense{Entries: entries, BatchID: "batch"}
+			return Expense{Entries: entries}
 		}
 		return Expense{Clarify: "这条消息里有多个金额，请分开说明每笔的金额与内容"}
 	}
@@ -223,8 +219,8 @@ func splitMultiEntries(orig, remainder string, amounts []amountToken, pay string
 		entries = append(entries, Entry{
 			AmountCents: cents, Direction: detectDirection(seg), CategoryHint: detectCategory(seg), PaymentHint: payIn(seg, pay),
 			Note: note, Evidence: amounts[i].raw,
-			HasDate: dateHit.Date != "", Date: dateHit.Date,
-			HasTime: timeHit.Time != "", Time: timeHit.Time,
+			Date: dateHit.Date,
+			Time: timeHit.Time,
 		})
 	}
 	return entries, true

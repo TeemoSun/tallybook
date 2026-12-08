@@ -53,7 +53,7 @@ func (s *Service) ExportCSV(month string) ([]byte, error) {
 			txnTime,
 			dirLabel(dir),
 			catName,
-			formatCents(cents),
+			FormatCents(cents),
 			payment,
 			note,
 			source,
@@ -86,8 +86,8 @@ func statusLabel(s string) string {
 	return "有效"
 }
 
-// formatCents 分转元字符串，如 2850 -> "28.50"。
-func formatCents(cents int64) string {
+// FormatCents 分转元字符串，如 2850 -> "28.50"（账本金额显示的唯一实现）。
+func FormatCents(cents int64) string {
 	sign := ""
 	if cents < 0 {
 		sign = "-"

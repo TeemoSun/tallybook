@@ -142,14 +142,15 @@ func (s *Service) GetTxBySeq(seq int64) (*Transaction, error) {
 	return t, err
 }
 
+// txSelect 是流水读取的统一列清单（加列时只改这里）。
+const txSelect = `SELECT t.id, t.seq, t.direction, t.amount_cents, t.category_id,
+	COALESCE(c.name, '待分类'), COALESCE(t.payment_method, ''), COALESCE(t.note, ''),
+	t.txn_date, COALESCE(t.txn_time, ''), t.source, COALESCE(t.batch_id, ''),
+	t.status, t.created_at, t.updated_at
+ FROM transactions t LEFT JOIN categories c ON c.id = t.category_id`
+
 func (s *Service) txQueryRow(where string, arg any) *sql.Row {
-	return s.db.QueryRow(
-		`SELECT t.id, t.seq, t.direction, t.amount_cents, t.category_id,
-		        COALESCE(c.name, '待分类'), COALESCE(t.payment_method, ''), COALESCE(t.note, ''),
-		        t.txn_date, COALESCE(t.txn_time, ''), t.source, COALESCE(t.batch_id, ''),
-		        t.status, t.created_at, t.updated_at
-		 FROM transactions t LEFT JOIN categories c ON c.id = t.category_id
-		 `+where, arg)
+	return s.db.QueryRow(txSelect+` `+where, arg)
 }
 
 type rowScanner interface{ Scan(dest ...any) error }
@@ -233,13 +234,7 @@ func (s *Service) ListTx(f TxFilter) ([]Transaction, error) {
 	}
 	args = append(args, limit)
 
-	rows, err := s.db.Query(
-		`SELECT t.id, t.seq, t.direction, t.amount_cents, t.category_id,
-		        COALESCE(c.name, '待分类'), COALESCE(t.payment_method, ''), COALESCE(t.note, ''),
-		        t.txn_date, COALESCE(t.txn_time, ''), t.source, COALESCE(t.batch_id, ''),
-		        t.status, t.created_at, t.updated_at
-		 FROM transactions t LEFT JOIN categories c ON c.id = t.category_id
-		 `+where+`
+	rows, err := s.db.Query(txSelect+` `+where+`
 		 ORDER BY t.id DESC LIMIT ?`, args...)
 	if err != nil {
 		return nil, err

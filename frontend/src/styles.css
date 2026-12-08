@@ -137,6 +137,8 @@ input, textarea, select { caret-color: var(--blue-text); accent-color: var(--blu
 @media (min-width: 700px) {
   .page { max-width: 720px; }
   .large-title { font-size: 36px; }
+  /* FAB 锚定内容列右缘而非视口（桌面动线） */
+  .fab { right: calc(50% - 340px); }
 }
 
 /* 暗色下 FAB 阴影收敛为中性深度（不用蓝色光晕） */

@@ -6,7 +6,6 @@ import (
 	"database/sql"
 	"fmt"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -252,8 +251,3 @@ func (s *Store) Seed(seeds map[string]string) error {
 	}
 	return nil
 }
-
-var codeRe = regexp.MustCompile(`^[0-9]{6}$`)
-
-// ValidBindCodeShape 校验绑定码形态（生成时也用它）。
-func ValidBindCodeShape(code string) bool { return codeRe.MatchString(code) }

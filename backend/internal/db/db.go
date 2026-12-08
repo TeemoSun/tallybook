@@ -28,7 +28,10 @@ func Open(dataDir string) (*sql.DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite: %w", err)
 	}
-	// modernc/sqlite 无连接池复用限制，但多写并发靠 busy_timeout 串行化即可。
+	// 正确性不变量：本进程依赖单写连接。
+	// 1) seq/draft_no 用 MAX+1 在事务内分配——单连接串行化保证无竞争；
+	// 2) 事务内不得再对同一 *sql.DB 发起查询（会死锁，见 inbox void 分支回归测试）。
+	// 若将来需要读并发，开独立只读 DSN 连接池，绝不要改大这个数。
 	database.SetMaxOpenConns(1)
 	if err := database.Ping(); err != nil {
 		database.Close()

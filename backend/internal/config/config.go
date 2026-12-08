@@ -17,21 +17,16 @@ type Config struct {
 	LLMAPIKey  string
 	LLMModel   string
 	LLMEffort  string
-
-	QQAppID     string
-	QQAppSecret string
 }
 
 func FromEnv() (*Config, error) {
 	cfg := &Config{
-		DataDir:     os.Getenv("DATA_DIR"),
-		ListenAddr:  envDefault("LISTEN_ADDR", ":8080"),
-		LLMBaseURL:  os.Getenv("LLM_BASE_URL"),
-		LLMAPIKey:   os.Getenv("LLM_API_KEY"),
-		LLMModel:    os.Getenv("LLM_MODEL"),
-		LLMEffort:   os.Getenv("LLM_EFFORT"),
-		QQAppID:     os.Getenv("QQ_APP_ID"),
-		QQAppSecret: os.Getenv("QQ_APP_SECRET"),
+		DataDir:    os.Getenv("DATA_DIR"),
+		ListenAddr: envDefault("LISTEN_ADDR", ":8080"),
+		LLMBaseURL: os.Getenv("LLM_BASE_URL"),
+		LLMAPIKey:  os.Getenv("LLM_API_KEY"),
+		LLMModel:   os.Getenv("LLM_MODEL"),
+		LLMEffort:  os.Getenv("LLM_EFFORT"),
 	}
 	if cfg.DataDir == "" {
 		return nil, fmt.Errorf("DATA_DIR is required")

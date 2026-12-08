@@ -244,11 +244,4 @@ func formatStatsReply(stats *ledger.MonthStats) string {
 		tz.TodayString())
 }
 
-func centsText(c int64) string {
-	neg := ""
-	if c < 0 {
-		neg = "-"
-		c = -c
-	}
-	return fmt.Sprintf("%s%d.%02d", neg, c/100, c%100)
-}
+func centsText(c int64) string { return ledger.FormatCents(c) }
