@@ -52,6 +52,8 @@ func NewRouter(store *settings.Store, ledgerSvc *ledger.Service) http.Handler {
 
 	// 待确认草稿（M3 评审修复：补全读侧闭环）
 	mux.HandleFunc("GET /api/drafts", d.listOpenDrafts)
+	mux.HandleFunc("GET /api/failed-events", d.listFailedEvents)
+	mux.HandleFunc("POST /api/failed-events/{id}/retry", d.retryFailedEvent)
 	mux.HandleFunc("POST /api/drafts/{id}/resolve", d.resolveDraft)
 	mux.HandleFunc("POST /api/drafts/{id}/cancel", d.cancelDraft)
 
@@ -95,6 +97,16 @@ func (d *Deps) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	// 模型客户端热更新
 	ReplaceClient(BuildClientFromSettings(d.Settings.Get))
+	// 微信渠道配置变化 → 热重建连接器（channel_version/baseurl/token 等）
+	if wechatDeps != nil && wechatDeps.onConnRebuild != nil {
+		wechatKeys := []string{"wechat.bot_token", "wechat.baseurl", "wechat.channel_version"}
+		for _, k := range wechatKeys {
+			if _, changed := body[k]; changed {
+				wechatDeps.onConnRebuild()
+				break
+			}
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": d.Settings.View()})
 }
 

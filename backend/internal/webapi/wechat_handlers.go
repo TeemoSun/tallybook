@@ -20,6 +20,15 @@ type WechatDeps struct {
 	Manager  *wechat.Manager
 	Store    *inbox.Store
 	Settings *settings.Store
+	// onConnRebuild 在 wechat.* 配置变化时由设置保存路径触发（main 注册重建逻辑）。
+	onConnRebuild func()
+}
+
+// SetConnRebuildHook 注册热重建回调。
+func (d *WechatDeps) SetConnRebuildHook(fn func()) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.onConnRebuild = fn
 }
 
 var wechatDeps *WechatDeps

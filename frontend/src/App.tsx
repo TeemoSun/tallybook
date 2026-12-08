@@ -585,6 +585,123 @@ function OverviewPage() {
 
 /* ---------------- 设置页 ---------------- */
 
+// 待处理中心：草稿补全 + 失败消息重放（零丢失闭环的读侧）
+function PendingCenter() {
+  const [drafts, setDrafts] = useState<Awaited<ReturnType<typeof api.drafts>>['items']>([])
+  const [failed, setFailed] = useState<Awaited<ReturnType<typeof api.failedEvents>>['items']>([])
+  const [resolving, setResolving] = useState<number | null>(null)
+  const [amount, setAmount] = useState('')
+  const [note, setNote] = useState('')
+  const [error, setError] = useState('')
+
+  const reload = useCallback(async () => {
+    try {
+      const [d, f] = await Promise.all([api.drafts(), api.failedEvents()])
+      setDrafts(d.items ?? [])
+      setFailed(f.items ?? [])
+    } catch {
+      /* 静默：区块在下次轮询恢复 */
+    }
+  }, [])
+
+  useEffect(() => {
+    void reload()
+    const t = setInterval(reload, 15000)
+    return () => clearInterval(t)
+  }, [reload])
+
+  async function resolve(id: number) {
+    setError('')
+    const cents = yuanToCents(amount)
+    if (!Number.isFinite(cents) || cents <= 0) {
+      setError('请输入大于 0 的金额')
+      return
+    }
+    try {
+      await api.resolveDraft(id, { direction: 'expense', amount_cents: cents, note: note || undefined })
+      setResolving(null)
+      setAmount('')
+      setNote('')
+      await reload()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  async function retry(id: number) {
+    try {
+      await api.retryEvent(id)
+      await reload()
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  if (!drafts.length && !failed.length) return null
+
+  return (
+    <>
+      <h2 style={{ fontSize: 17, fontWeight: 600, margin: '6px 2px 10px' }}>待处理</h2>
+      <div className="group">
+        {drafts.map((g) => (
+          <div className="row" key={`d-${g.id}`}>
+            <div className="row-main">
+              <div className="row-title">#{'D'}{g.draft_no} 待补全</div>
+              <div className="row-sub">{g.clarify || g.raw_text || g.text}</div>
+              {resolving === g.id && (
+                <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                  <input
+                    className="input num"
+                    style={{ width: 120 }}
+                    inputMode="decimal"
+                    placeholder="金额"
+                    aria-label="补全金额"
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                  />
+                  <input
+                    className="input"
+                    style={{ flex: 1 }}
+                    placeholder="备注（可选）"
+                    aria-label="补全备注"
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                  />
+                  <button className="primary-btn" style={{ width: 'auto', padding: '0 14px', marginTop: 0 }} onClick={() => void resolve(g.id)}>
+                    入账
+                  </button>
+                </div>
+              )}
+            </div>
+            {resolving === g.id ? (
+              <button style={{ color: 'var(--label-secondary)', fontSize: 14, minHeight: 44 }} onClick={() => setResolving(null)}>
+                收起
+              </button>
+            ) : (
+              <button style={{ color: 'var(--blue-text)', fontSize: 14, minHeight: 44 }} onClick={() => setResolving(g.id)}>
+                补全
+              </button>
+            )}
+          </div>
+        ))}
+        {failed.map((f) => (
+          <div className="row" key={`f-${f.id}`}>
+            <div className="row-main">
+              <div className="row-title" style={{ color: 'var(--red-text)' }}>解析失败（已重试 {f.retries} 次）</div>
+              <div className="row-sub">{f.text}</div>
+              <div className="row-sub">{f.reason}</div>
+            </div>
+            <button style={{ color: 'var(--blue-text)', fontSize: 14, minHeight: 44 }} onClick={() => void retry(f.id)}>
+              重试
+            </button>
+          </div>
+        ))}
+      </div>
+      {error && <div className="inline-error" role="alert">{error}</div>}
+    </>
+  )
+}
+
 function SettingsPage() {
   const [tryText, setTryText] = useState('')
   const [tryResult, setTryResult] = useState('')
@@ -606,6 +723,8 @@ function SettingsPage() {
   return (
     <main className="page">
       <h1 className="large-title">设置</h1>
+      <PendingCenter />
+      <RuntimeStatus />
       <LlmSettings />
       <WechatSettings />
       <CategorySettings />
@@ -683,6 +802,46 @@ function LlmSettings() {
         {testResult && <span role="status" style={{ fontSize: 13, color: 'var(--label-secondary)', alignSelf: 'center' }}>{testResult}</span>}
       </div>
     </>
+  )
+}
+
+// 运行状态区块（D15）：消费 /api/overview
+function RuntimeStatus() {
+  const [st, setSt] = useState<Awaited<ReturnType<typeof api.overview>> | null>(null)
+
+  useEffect(() => {
+    let stop = false
+    async function tick() {
+      try {
+        const o = await api.overview()
+        if (!stop) setSt(o)
+      } catch {
+        /* 忽略 */
+      }
+    }
+    void tick()
+    const t = setInterval(tick, 10000)
+    return () => {
+      stop = true
+      clearInterval(t)
+    }
+  }, [])
+
+  if (!st) return null
+  const last = st.last_event_at ? new Date(st.last_event_at).toLocaleString('zh-CN') : '暂无'
+  return (
+    <div className="group">
+      <Row>
+        <span className="status-dot" style={{ background: st.wechat.connected ? 'var(--green)' : 'var(--label-tertiary)' }} />
+        <div className="row-main">
+          <div className="row-title">运行状态</div>
+          <div className="row-sub">
+            最后收消息 {last} · 待处理事件 {st.pending_events} · 待发回执 {st.pending_replies}
+            {st.wechat.last_error ? ` · ${st.wechat.last_error}` : ''}
+          </div>
+        </div>
+      </Row>
+    </div>
   )
 }
 

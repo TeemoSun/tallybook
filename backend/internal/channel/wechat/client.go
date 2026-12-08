@@ -96,7 +96,8 @@ func NeedsVerifyCode(status string) bool {
 	return strings.Contains(status, "need_verifycode")
 }
 
-// GetQRCodeStatus 轮询二维码状态（verifyCode 可空）。网络错误按 wait 语义返回。
+// GetQRCodeStatus 轮询二维码状态（verifyCode 可空）。
+// 网络超时/EOF 按 wait 语义返回（协议约定）；HTTP 4xx/解析失败上抛为真实错误。
 func (c *Client) GetQRCodeStatus(ctx context.Context, qrcode, verifyCode string) (*QRStatus, error) {
 	q := "/ilink/bot/get_qrcode_status?qrcode=" + url.QueryEscape(qrcode)
 	if verifyCode != "" {
@@ -105,7 +106,18 @@ func (c *Client) GetQRCodeStatus(ctx context.Context, qrcode, verifyCode string)
 	var out QRStatus
 	err := c.do(ctx, http.MethodGet, q, nil, &out, false)
 	if err != nil {
-		// 协议：超时/网络错误按 wait 继续
+		// 区分网络类错误（超时/EOF/连接失败 → wait 继续）与服务器明确拒绝（4xx → fail）
+		if ne, ok := err.(interface{ Timeout() bool }); ok && ne.Timeout() {
+			return &QRStatus{Status: StatusWait}, nil
+		}
+		if strings.Contains(err.Error(), "HTTP 5") {
+			// 服务端临时故障：按 wait 继续（与协议"请求失败当 wait"一致）
+			return &QRStatus{Status: StatusWait}, nil
+		}
+		if strings.Contains(err.Error(), "HTTP 4") || strings.Contains(err.Error(), "解析失败") {
+			return nil, err // 明确拒绝：绑定会话应失败并展示原因
+		}
+		// 其余（连接失败等）按 wait
 		return &QRStatus{Status: StatusWait}, nil
 	}
 	if out.RedirectHost != "" {

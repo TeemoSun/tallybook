@@ -76,7 +76,12 @@ func (p *Pipeline) ParseMessage(ctx context.Context, text string, now time.Time)
 		return Draft{Kind: "plan", ReplyText: "这是计划/预算，当前没有入账。实际购买后再发我一次。"}, nil
 	}
 	if exp.OutOfScope != "" {
-		return Draft{Kind: "refund_or_transfer", ReplyText: "转账/还款/退款暂不计入收支，请在网页端核对原交易处理。"}, nil
+		// D17：混写消息（「转了500给妈妈，还买了个杯子30」）可能含真实记账条目，
+		// 让 L3 复核拆分；模型不可用或拆不出时维持范围提示。
+		return p.viaModelIfUseful(ctx, text, nt, Draft{
+			Kind:      "refund_or_transfer",
+			ReplyText: "转账/还款/退款暂不计入收支，请在网页端核对原交易处理。",
+		})
 	}
 	if exp.Clarify != "" {
 		// L3 复核：模型可能从本地正则看不到的结构里拆出条目（如多笔混写）

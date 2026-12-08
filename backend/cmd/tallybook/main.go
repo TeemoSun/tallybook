@@ -162,6 +162,34 @@ func run() error {
 	}
 	deps.Manager = bindMgr
 
+	// 微信配置热重建：token/baseurl/channel_version 变化时按 settings 重建并替换连接器。
+	deps.SetConnRebuildHook(func() {
+		tok := store.Get("wechat.bot_token")
+		if tok == "" {
+			if c := deps.GetConn(); c != nil {
+				c.Stop()
+			}
+			deps.SetConn(nil)
+			return
+		}
+		if c := deps.GetConn(); c != nil {
+			c.Stop()
+		}
+		nc := wechat.NewConnector(tok, store.Get("wechat.baseurl"), store.Get("wechat.channel_version"),
+			func(ev wechat.InboundEvent) {
+				_, _ = inboxStore.Ingest(ctx, inbox.Inbound{
+					Channel: ev.Channel, BotID: store.Get("wechat.ilink_bot_id"),
+					ConversationID: ev.ConversationID, MessageID: ev.MessageID,
+					SenderOpenID: ev.SenderOpenID, SentAt: ev.SentAt,
+					ReceivedAt: ev.ReceivedAt, Text: ev.Text,
+					ContextToken: ev.ContextToken,
+				})
+			})
+		nc.SetBotID(store.Get("wechat.ilink_bot_id"))
+		nc.Start(ctx)
+		deps.SetConn(nc)
+	})
+
 	// 回执发送函数（经当前连接器，带锁读取）。
 	// 渠道失效返回 ErrSessionLost：回执 worker 冻结队列（不计 attempts），恢复后自动续跑。
 	inboxStore.SendReply = func(sctx context.Context, toUser, ctxToken, text string) error {

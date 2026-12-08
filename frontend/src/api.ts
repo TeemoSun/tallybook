@@ -99,6 +99,21 @@ export const api = {
   wechatUnbind(): Promise<void> {
     return request('/api/wechat/unbind', { method: 'POST' })
   },
+  drafts(): Promise<{ items: { id: number; draft_no: number; text?: string; clarify?: string; kind?: string; raw_text?: string }[] }> {
+    return request('/api/drafts')
+  },
+  resolveDraft(id: number, input: { direction: string; amount_cents: number; note?: string }): Promise<Transaction> {
+    return request(`/api/drafts/${id}/resolve`, { method: 'POST', body: JSON.stringify(input) })
+  },
+  cancelDraft(id: number): Promise<void> {
+    return request(`/api/drafts/${id}/cancel`, { method: 'POST' })
+  },
+  failedEvents(): Promise<{ items: { id: number; text: string; reason: string; retries: number; received_at: string }[] }> {
+    return request('/api/failed-events')
+  },
+  retryEvent(id: number): Promise<void> {
+    return request(`/api/failed-events/${id}/retry`, { method: 'POST' })
+  },
   overview(): Promise<{
     wechat: { connected: boolean; need_rescan: boolean; last_error: string }
     last_event_at?: string | null

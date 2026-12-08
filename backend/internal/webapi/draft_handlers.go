@@ -130,3 +130,52 @@ func (d *Deps) cancelDraft(w http.ResponseWriter, r *http.Request) {
 }
 
 func nowUTC() string { return time.Now().UTC().Format(time.RFC3339) }
+
+// listFailedEvents 返回 failed 状态的入站事件（网页可见，支持重放）。
+func (d *Deps) listFailedEvents(w http.ResponseWriter, _ *http.Request) {
+	rows, err := d.Ledger.DB().Query(
+		`SELECT id, message_id, COALESCE(raw_text,''), COALESCE(fail_reason,''), retries, received_at
+		 FROM inbound_events WHERE status='failed' ORDER BY received_at DESC LIMIT 50`)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	defer rows.Close()
+	type failedEvent struct {
+		ID         int64  `json:"id"`
+		MessageID  string `json:"message_id"`
+		Text       string `json:"text"`
+		Reason     string `json:"reason"`
+		Retries    int    `json:"retries"`
+		ReceivedAt string `json:"received_at"`
+	}
+	var items []failedEvent
+	for rows.Next() {
+		var it failedEvent
+		if err := rows.Scan(&it.ID, &it.MessageID, &it.Text, &it.Reason, &it.Retries, &it.ReceivedAt); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		items = append(items, it)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+// retryFailedEvent 把 failed 事件复位为 received（worker 将重跑解析）。
+func (d *Deps) retryFailedEvent(w http.ResponseWriter, r *http.Request) {
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	res, err := d.Ledger.DB().Exec(
+		`UPDATE inbound_events SET status='received', retries=0, fail_reason=NULL, next_retry_at=NULL WHERE id=? AND status='failed'`, id)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		writeErr(w, http.StatusNotFound, "事件不存在或不在 failed 状态")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "queued"})
+}

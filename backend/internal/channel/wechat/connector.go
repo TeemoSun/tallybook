@@ -68,7 +68,14 @@ func (c *Connector) Start(ctx context.Context) {
 			c.mu.Unlock()
 		}()
 		log.Printf("wechat: 收消息循环启动")
+		// iLink 生命周期上报（协议建议；失败仅记日志）
+		if err := c.client.NotifyStart(runCtx); err != nil {
+			log.Printf("wechat: notifyStart: %v", err)
+		}
 		c.loop(runCtx)
+		if err := c.client.NotifyStop(context.Background()); err != nil {
+			log.Printf("wechat: notifyStop: %v", err)
+		}
 		log.Printf("wechat: 收消息循环退出")
 	}()
 }
