@@ -40,8 +40,6 @@
   --warning-surface: #fdf1dd;
   --error-text: #c22f3c;
   --error-surface: #fbe7ea;
-  --income-figure: var(--on-surface); /* 金额一律墨色，方向靠符号 */
-  --expense-figure: var(--on-surface);
 
   /* 状态层 */
   --state-hover: rgba(17, 24, 39, 0.04);
@@ -93,7 +91,6 @@
   --panel-pad: 16px; /* 卡片内横向内边距 */
   --panel-gap: 16px; /* 卡片间距 */
   --section-gap: 24px; /* 区块间距 */
-  --panel-col: 272px;
   --toc-col: 192px;
   --form-max: 640px;
   --tabbar-height: 56px;

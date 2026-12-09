@@ -5,24 +5,12 @@ import type { Direction } from './types'
 import {
   IconArrowDownLeft,
   IconArrowUpRight,
-  IconCalendar,
-  IconChevronDown,
   IconChevronLeft,
   IconChevronRight,
   IconDownload,
   IconPlus,
   getCategoryIcon,
 } from './icons'
-
-/* ---------------- 图标桥接（icons.tsx 统一供给） ---------------- */
-
-export function Icon({ children, label }: { children: ReactNode; label?: string }) {
-  return (
-    <span aria-hidden={label ? undefined : true} role={label ? 'img' : undefined} aria-label={label} style={{ display: 'inline-flex' }}>
-      {children}
-    </span>
-  )
-}
 
 /* ---------------- 页头（两页同一套规格） ---------------- */
 
@@ -372,10 +360,6 @@ export function BalanceBand({
   expense: number | null
   balance: number | null
   note?: string
-  /** 兼容旧签名：月份控制已上移为独立 MonthStrip，这里保留占位 */
-  month?: string
-  onMonth?: (m: string) => void
-  currentMonth?: string
   loading?: boolean
   stale?: boolean
 }) {
@@ -509,16 +493,6 @@ export function ErrorBlock({ message, onRetry, flat }: { message: string; onRetr
       )}
     </div>
   )
-}
-
-/* ---------------- 表单装饰图标（供页面用） ---------------- */
-
-export function FieldCalendarIcon() {
-  return <IconCalendar size={16} />
-}
-
-export function FieldChevron() {
-  return <IconChevronDown size={16} />
 }
 
 /* ---------------- 串行轮询：页面可见才跑，卸载即停 ---------------- */

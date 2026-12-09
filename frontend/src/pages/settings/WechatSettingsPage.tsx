@@ -54,6 +54,7 @@ export function WechatSettingsPage({ nav }: { nav: Nav }) {
   const [pinMsg, setPinMsg] = useState('')
   const [pinErr, setPinErr] = useState('')
   const [fetchingQr, setFetchingQr] = useState(false)
+  const [unbindError, setUnbindError] = useState('')
   const [postConfirmWait, setPostConfirmWait] = useState(false)
   const [postConfirmTimeout, setPostConfirmTimeout] = useState(false)
   const qrUrlRef = useRef('')
@@ -198,10 +199,11 @@ export function WechatSettingsPage({ nav }: { nav: Nav }) {
     if (!ok) return
     try {
       await api.wechatUnbind()
-      setTick((t) => t + 1)
-    } catch {
-      setTick((t) => t + 1) // 失败同样以重读结果为准
+    } catch (e) {
+      setUnbindError(e instanceof Error ? e.message : String(e))
     }
+    // 无论成败都以重读结果为准刷新状态
+    setTick((t) => t + 1)
   }
 
   const chip = statusChip(state === 'error' ? null : ov)
@@ -343,6 +345,11 @@ export function WechatSettingsPage({ nav }: { nav: Nav }) {
           <p className="form-status" style={{ marginTop: 0 }}>
             解绑后微信收发消息停止，账本流水不受影响。重新扫码即可恢复。
           </p>
+          {unbindError && (
+            <p className="form-status form-status--error" role="alert" style={{ marginTop: 0 }}>
+              解绑失败：{unbindError}
+            </p>
+          )}
           <button type="button" className="link-btn link-btn--danger" onClick={() => void unbind()}>
             解绑微信
           </button>

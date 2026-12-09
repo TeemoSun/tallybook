@@ -38,8 +38,9 @@ function ParseResultView({ d }: { d: ParseDraft }) {
     void: '撤销流水',
     edit: '修改流水',
     confirm_op: '确认操作',
+    cancel_op: '取消操作',
     out_of_scope: '无关消息',
-    reply: '直接回复',
+    reply: '纯金额补充',
   }
   const dirLabel: Record<string, string> = { income: '收入', expense: '支出', unknown: '方向待确认' }
   return (

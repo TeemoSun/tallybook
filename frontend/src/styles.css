@@ -230,13 +230,6 @@ a {
   outline: none; /* 程序化 focus() 不该显示 ring（非键盘导航进入） */
 }
 
-.page-sub {
-  margin: var(--sp-1) 0 0;
-  font-size: var(--fs-sub);
-  line-height: var(--lh-sub);
-  color: var(--on-surface-tertiary);
-}
-
 .back-row {
   margin-bottom: var(--sp-2);
 }
@@ -277,19 +270,6 @@ a {
 
 .panel-body {
   padding: var(--panel-pad);
-}
-
-.panel-body--flush {
-  padding: 0;
-}
-
-/* 小标题（卡片内分区标题） */
-.section-label {
-  font-size: var(--fs-sub);
-  line-height: var(--lh-sub);
-  font-weight: 600;
-  color: var(--on-surface-variant);
-  margin: 0 0 var(--sp-2);
 }
 
 .panel-gap {
@@ -1416,27 +1396,6 @@ details.collapse > summary .collapse-caret {
   background: var(--primary-light);
 }
 
-.queue-detail-layout {
-  display: grid;
-  gap: var(--panel-gap);
-  align-items: start;
-}
-
-@media (min-width: 1024px) {
-  .queue-detail-layout {
-    grid-template-columns: 360px minmax(0, 1fr);
-    align-items: stretch;
-  }
-  .queue-detail-layout > .queue-detail {
-    border-left: 1px solid var(--row-divider);
-    min-height: 100%;
-  }
-}
-
-.queue-detail {
-  min-width: 0;
-}
-
 .pending-row {
   min-height: 72px;
 }
@@ -1714,15 +1673,6 @@ dialog.overlay-dialog::backdrop {
 }
 .sheet-close:active {
   background: var(--state-press);
-}
-
-.sheet-grabber {
-  grid-column: 2;
-  justify-self: center;
-  width: 40px;
-  height: 4px;
-  border-radius: 999px;
-  background: var(--outline-variant);
 }
 
 /* ---------------- 扫码绑定 ---------------- */

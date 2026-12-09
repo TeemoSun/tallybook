@@ -204,8 +204,6 @@ export function OverviewPage({ month, onMonth }: { month: string; onMonth: (m: s
       <MonthStrip month={month} onMonth={onMonth} currentMonth={currentMonth} />
 
       <BalanceBand
-        month={month}
-        onMonth={onMonth}
         income={shown ? shown.income_cents : null}
         expense={shown ? shown.expense_cents : null}
         balance={shown ? shown.balance_cents : null}

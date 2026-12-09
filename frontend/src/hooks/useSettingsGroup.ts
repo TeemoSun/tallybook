@@ -8,7 +8,6 @@ import type { SettingsItem } from '../types'
 export interface SettingMeta {
   secret: boolean
   has_value: boolean
-  required: boolean
 }
 
 export interface SettingsGroup {
@@ -39,7 +38,7 @@ function toBaseline(items: SettingsItem[], keys: readonly string[]) {
   for (const it of items) {
     if (!keys.includes(it.key)) continue
     v[it.key] = it.secret ? '' : it.value
-    m[it.key] = { secret: it.secret, has_value: it.has_value, required: it.required }
+    m[it.key] = { secret: it.secret, has_value: it.has_value }
   }
   return { v, m }
 }

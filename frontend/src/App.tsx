@@ -144,7 +144,6 @@ export default function App() {
     )
 
   const activeTab = route.name === 'overview' ? 'overview' : route.name === 'settings' ? 'settings' : 'transactions'
-  const onTransactions = route.name === 'transactions'
 
   return (
     <div className="app-shell">
@@ -200,7 +199,7 @@ export default function App() {
       {/* 手机底部标签栏（图1/图2）：流水 / 概览 / 设置 */}
       <nav className="tabbar" aria-label="底部导航">
         <a
-          className={`tab-item${onTransactions ? ' tab-item--link' : ''}`}
+          className="tab-item"
           href="#/transactions"
           aria-current={activeTab === 'transactions' ? 'page' : undefined}
           onClick={linkTo('/transactions')}

@@ -306,7 +306,7 @@ export function PendingPage() {
         )}
       </section>
 
-      {/* 草稿详情（<600px 全屏、600–1023 模态、桌面在右侧列内联展示由 CSS 承载；这里统一用面板，桌面经 queue-detail 内联） */}
+      {/* 草稿详情：手机全屏、桌面居中模态（统一 EditPanel 承载） */}
       {draftDetail && (
         <EditPanel
           open

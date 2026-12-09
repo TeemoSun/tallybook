@@ -68,15 +68,6 @@ export function IconGear({ size }: IconProps) {
 
 /* ---------------- 通用动作 ---------------- */
 
-export function IconSearch({ size }: IconProps) {
-  return (
-    <Svg size={size}>
-      <circle cx="11" cy="11" r="6.5" />
-      <path d="m20 20-3.2-3.2" />
-    </Svg>
-  )
-}
-
 export function IconPlus({ size }: IconProps) {
   return (
     <Svg size={size} sw={2}>
@@ -113,14 +104,6 @@ export function IconChevronDown({ size }: IconProps) {
   return (
     <Svg size={size} sw={2}>
       <path d="m6 9.5 6 6 6-6" />
-    </Svg>
-  )
-}
-
-export function IconClose({ size }: IconProps) {
-  return (
-    <Svg size={size} sw={2}>
-      <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />
     </Svg>
   )
 }

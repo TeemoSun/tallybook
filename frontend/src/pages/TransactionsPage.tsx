@@ -234,9 +234,6 @@ export function TransactionsPage({
 
       {/* 月结卡：淡紫蓝底 */}
       <BalanceBand
-        month={month}
-        onMonth={onMonth}
-        currentMonth={currentMonth}
         income={stats?.income ?? null}
         expense={stats?.expense ?? null}
         balance={stats?.balance ?? null}
