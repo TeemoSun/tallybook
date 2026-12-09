@@ -262,6 +262,38 @@ func TestPipelineModelFirst(t *testing.T) {
 	}
 }
 
+// 回归：合计条目方向必须锚定原文。修复前 total_group 硬编码 expense，
+// 「红包一共收了 100」这类收入合计会被错记成支出。
+func TestPipelineTotalGroupDirection(t *testing.T) {
+	stub := func(content string) *Pipeline {
+		return &Pipeline{ClientFor: func() *llm.Client { return stubModelServer(t, content) }}
+	}
+	// 收入合计：识别为 income
+	p := stub(`{"intent":"record","items":[],"total_group":{"evidence":"一共收了100","item_notes":["红包"]},"clarify":null,"scope_note":null}`)
+	d, err := p.ParseMessage(context.Background(), "红包一共收了100", anchor)
+	if err != nil || d.Kind != "record" || len(d.Entries) != 1 {
+		t.Fatalf("income total: kind=%s entries=%d err=%v", d.Kind, len(d.Entries), err)
+	}
+	if d.Entries[0].Direction != "income" {
+		t.Fatalf("direction = %q, want income（收入合计不得记成支出）", d.Entries[0].Direction)
+	}
+	// 支出合计：识别为 expense
+	p2 := stub(`{"intent":"record","items":[],"total_group":{"evidence":"花了50","item_notes":["午饭"]},"clarify":null,"scope_note":null}`)
+	d2, err := p2.ParseMessage(context.Background(), "午饭花了50", anchor)
+	if err != nil || d2.Kind != "record" || len(d2.Entries) != 1 {
+		t.Fatalf("expense total: kind=%s entries=%d err=%v", d2.Kind, len(d2.Entries), err)
+	}
+	if d2.Entries[0].Direction != "expense" {
+		t.Fatalf("direction = %q, want expense", d2.Entries[0].Direction)
+	}
+	// 方向锚定失败（无收支动词）→ 澄清而非默认支出
+	p3 := stub(`{"intent":"record","items":[],"total_group":{"evidence":"100","item_notes":["某物"]},"clarify":null,"scope_note":null}`)
+	d3, err := p3.ParseMessage(context.Background(), "那个东西100", anchor)
+	if err != nil || d3.Kind != "clarify" {
+		t.Fatalf("ambiguous total: kind=%s err=%v clarify=%q", d3.Kind, err, d3.Clarify)
+	}
+}
+
 func TestPipelineModelFallbackToLocal(t *testing.T) {
 	// 模型连接失败 → 降级 L2 本地解析，仍能入账（不白等）
 	p := &Pipeline{ClientFor: func() *llm.Client {
@@ -309,6 +341,47 @@ func TestPipelineClampNote(t *testing.T) {
 	}
 	if got := clampNote("  "); got != "" {
 		t.Errorf("clampNote blank = %q", got)
+	}
+}
+
+// 回归：确认流支持定向操作编号「确认 #O3」。修复前回执告知用户 #O 编号
+// 却被忽略，多操作并存时「确认」永远执行最新一条（错位执行）。
+func TestConfirmIntentNumbered(t *testing.T) {
+	p := &Pipeline{}
+	cases := []struct {
+		in   string
+		kind string
+		seq  int64
+	}{
+		{"确认 #O3", "confirm_op", 3},
+		{"确认 O3", "confirm_op", 3},
+		{"取消 #O12", "cancel_op", 12},
+		{"确认", "confirm_op", 0},
+		{"取消", "cancel_op", 0},
+		{"好", "confirm_op", 0},
+		{"确认 #5", "", 0}, // 交易编号不是 op 编号，不误吞
+	}
+	for _, c := range cases {
+		d, err := p.ParseMessage(context.Background(), c.in, anchor)
+		if err != nil {
+			t.Fatalf("%q: %v", c.in, err)
+		}
+		if c.kind == "" {
+			if d.Kind == "confirm_op" || d.Kind == "cancel_op" {
+				t.Errorf("%q 被误判为 %s", c.in, d.Kind)
+			}
+			continue
+		}
+		if d.Kind != c.kind {
+			t.Errorf("%q kind = %s, want %s", c.in, d.Kind, c.kind)
+		}
+		got := int64(0)
+		if d.PendingOp != nil {
+			got = d.PendingOp.Seq
+		}
+		if got != c.seq {
+			t.Errorf("%q seq = %d, want %d", c.in, got, c.seq)
+		}
 	}
 }
 

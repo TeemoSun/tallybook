@@ -326,12 +326,29 @@ func cleanupNote(s string) string {
 	return out
 }
 
+// detectDirection 方向检测：命中收入词返回 income，否则 expense
+// （L2 记账场景默认支出；需要三分支判断时用 detectDirectionStrict）。
 func detectDirection(s string) string {
-	if regexp.MustCompile(`收到|工资|入账|进账|收入|退款到|红包|奖金|报销款`).MatchString(s) {
+	if reIncomeWords.MatchString(s) {
 		return "income"
 	}
 	return "expense"
 }
+
+// detectDirectionStrict 三分支方向检测：命中收入词 income、命中支出词 expense、
+// 都不命中返回空串（调用方自行决定兜底或澄清——合计条目等不能默认支出的场景用）。
+func detectDirectionStrict(s string) string {
+	if reIncomeWords.MatchString(s) {
+		return "income"
+	}
+	if reExpenseWords.MatchString(s) {
+		return "expense"
+	}
+	return ""
+}
+
+var reIncomeWords = regexp.MustCompile(`收到|工资|入账|进账|收入|退款到|红包|奖金|报销款`)
+var reExpenseWords = regexp.MustCompile(`买了?|吃了?|花了?|付了?|用了?|点了?|喝了?|缴费|支付|消费`)
 
 var categoryHints = []struct {
 	re     *regexp.Regexp

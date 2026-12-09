@@ -12,18 +12,19 @@ package parsing
 import (
 	"context"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/TeemoSun/tallybook/backend/internal/ledger"
 	"github.com/TeemoSun/tallybook/backend/internal/parsing/llm"
-	"github.com/TeemoSun/tallybook/backend/internal/settings"
 	"github.com/TeemoSun/tallybook/backend/internal/tz"
 )
 
 // Draft 是管线对一条消息的最终裁决，由调用方（webapi 试金石 / inbox worker）消费。
 type Draft struct {
-	Kind    string  `json:"kind"` // record | query | void | edit | clarify | out_of_scope | confirm_op | reply
+	Kind    string  `json:"kind"` // record | query | void | edit | clarify | out_of_scope | confirm_op | cancel_op | reply
 	Entries []Entry `json:"entries,omitempty"`
 	// 写操作待确认（void/edit/computed record）：非空 = 落 pending_ops 等确认
 	PendingOp *PendingOp `json:"pending_op,omitempty"`
@@ -39,8 +40,6 @@ type Draft struct {
 	ReplyText string `json:"reply_text"`
 	// ModelErr=true 表示模型调用失败转待确认（区别于真实歧义）
 	ModelErr bool `json:"model_err,omitempty"`
-	// OpenDraftNo 非空 = 本条消息关联了一个 open 草稿（澄清闭环：下一条消息带着它重裁决）
-	OpenDraftNo int64 `json:"open_draft_no,omitempty"`
 }
 
 // PendingOp 是一个待用户确认的写操作。
@@ -59,8 +58,7 @@ func nowText(now time.Time) string {
 
 // Pipeline 是解析编排器：L1 硬指令 → L3 模型（工具循环）→ L2 本地兜底。
 type Pipeline struct {
-	Settings *settings.Store
-	Ledger   *ledger.Service
+	Ledger *ledger.Service
 	// ClientFor 从 settings 当前值构建模型客户端（设置变更后热生效）。
 	ClientFor func() *llm.Client
 	// OpenDraft 给定 open 草稿编号返回 (原文, 追问文本)；用于澄清闭环上下文。
@@ -111,9 +109,20 @@ func (p *Pipeline) ParseWithDraft(ctx context.Context, text string, now time.Tim
 }
 
 // matchConfirmIntent 本地直判确认/取消（不进模型：这是对 pending_op 的应答）。
-// kind 非空时 op 为 nil，inbox 按 op_no 取 pending op。
-func matchConfirmIntent(text string) (kind string, _ *PendingOp) {
+// 支持「确认 #O3」定向形态：多操作并存时用户可指定执行哪一条；
+// 无编号时 opNo=0，inbox 按最新 pending op 执行。
+func matchConfirmIntent(text string) (kind string, op *PendingOp) {
 	s := strings.TrimSpace(text)
+	reConfirmNo := regexp.MustCompile(`^(确认|确定)\s*#?\s*O(\d+)$`)
+	reCancelNo := regexp.MustCompile(`^(取消)\s*#?\s*O(\d+)$`)
+	if m := reConfirmNo.FindStringSubmatch(s); m != nil {
+		no, _ := strconv.ParseInt(m[2], 10, 64)
+		return "confirm_op", &PendingOp{Type: "confirm", Seq: no}
+	}
+	if m := reCancelNo.FindStringSubmatch(s); m != nil {
+		no, _ := strconv.ParseInt(m[2], 10, 64)
+		return "cancel_op", &PendingOp{Type: "cancel", Seq: no}
+	}
 	switch s {
 	case "确认", "确定", "好", "可以", "是的", "对":
 		return "confirm_op", nil
@@ -137,9 +146,13 @@ func (p *Pipeline) localFallback(text, nt string) (Draft, error) {
 		}
 		return d, nil
 	}
-	// 纯金额/草稿回复兜底
+	// 纯金额/草稿回复兜底：模型不可用时无法把裸金额锚定到条目（方向/分类缺失），
+	// 绝不自动入账——引导网页补全（澄清草稿保持 open，网页可见）。
 	if no, amt, ok := matchReplyIntent(text); ok {
-		return Draft{Kind: "reply", DraftNo: no, Amount: amt}, nil
+		return Draft{
+			Kind: "reply", DraftNo: no, Amount: amt,
+			ReplyText: "模型暂时不可用，这条金额没法核对入账。请到网页端在「待处理」里补全，或稍后再发一次。",
+		}, nil
 	}
 
 	exp := ParseExpense(text, nt)
@@ -271,10 +284,21 @@ func (p *Pipeline) recordFromItems(res llm.Result, rawText string) (Draft, error
 			if cents <= 0 {
 				return Draft{Kind: "clarify", Clarify: fmt.Sprintf("算式「%s」我算不出金额，请直接说总额。", item.MathNote), ReplyText: "算式没算出来，请直接说总额。"}, nil
 			}
+			// 相对时间锚定与 direct 条目一致：确认流里日期不得静默漂移到今天
+			var dateStr string
+			if item.TimeExpression != "" {
+				if hit, ok := FindDate(item.TimeExpression, tz.Now()); ok {
+					dateStr = hit.Date
+				} else if hit, ok := FindDate(rawText, tz.Now()); ok {
+					dateStr = hit.Date
+				} else {
+					return Draft{Kind: "clarify", Clarify: "日期没认出来，请用「昨天/12月3号」这类说法，或到网页手动记。", ReplyText: "日期没认出来，请补一句日期。"}, nil
+				}
+			}
 			computed = append(computed, Entry{
 				AmountCents: cents, Direction: normalizeDirection(item.DirectionHint, rawText),
 				CategoryHint: canonicalCategory(item.CategoryHint), PaymentHint: item.PaymentHint,
-				Note: clampNote(item.Note), MathNote: item.MathNote,
+				Note: clampNote(item.Note), MathNote: item.MathNote, Date: dateStr,
 			})
 			continue
 		}
@@ -303,13 +327,18 @@ func (p *Pipeline) recordFromItems(res llm.Result, rawText string) (Draft, error
 		})
 	}
 
-	// 合计条目（total_group）
+	// 合计条目（total_group）：方向必须本地锚定原文（收入词→income，否则支出），
+	// 锚定失败转澄清——绝不默认记支出（「红包一共收了 100」会被错记成支出）。
 	if len(direct) == 0 && len(computed) == 0 && res.TotalGroup != nil {
 		cents, err := evidenceToCents(rawText, res.TotalGroup.Evidence)
 		if err != nil {
 			return Draft{Kind: "clarify", Clarify: "金额识别不一致，请确认这笔的金额。", ReplyText: "金额识别不一致，请确认这笔的金额。"}, nil
 		}
-		direct = []Entry{{AmountCents: cents, Direction: "expense", Note: strings.Join(res.TotalGroup.ItemNotes, "+")}}
+		dir := detectDirectionStrict(rawText)
+		if dir == "" {
+			return Draft{Kind: "clarify", Clarify: "这笔是收入还是支出？", ReplyText: "这笔是收入还是支出？"}, nil
+		}
+		direct = []Entry{{AmountCents: cents, Direction: dir, Note: strings.Join(res.TotalGroup.ItemNotes, "+")}}
 	}
 
 	if len(direct) == 0 && len(computed) == 0 {

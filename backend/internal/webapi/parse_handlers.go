@@ -1,7 +1,9 @@
 package webapi
 
 import (
+	"log"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -9,28 +11,15 @@ import (
 	"github.com/TeemoSun/tallybook/backend/internal/parsing/llm"
 )
 
-// settingsInt64 从 getter 读取整型，失败返回默认值。
+// settingsInt64 从 getter 读取正整型配置，失败/非法返回默认值
+// （复用 strconv，避免手写解析的溢出与边界问题）。
 func settingsInt64(get func(string) string, key string, def int64) int64 {
-	var n int64
-	var neg bool
 	s := get(key)
 	if s == "" {
 		return def
 	}
-	for i, c := range s {
-		if i == 0 && c == '-' {
-			neg = true
-			continue
-		}
-		if c < '0' || c > '9' {
-			return def
-		}
-		n = n*10 + int64(c-'0')
-	}
-	if neg {
-		n = -n
-	}
-	if n <= 0 {
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil || n <= 0 {
 		return def
 	}
 	return n
@@ -56,9 +45,6 @@ func ClientFor() *llm.Client {
 	return modelClient
 }
 
-// clientFor 内部别名。
-func clientFor() *llm.Client { return ClientFor() }
-
 // BuildClientFromSettings 从 settings 当前值构建客户端；必填项缺失返回 nil。
 func BuildClientFromSettings(get func(string) string) *llm.Client {
 	base, key, model := get("llm.base_url"), get("llm.api_key"), get("llm.model")
@@ -82,9 +68,8 @@ func orDefault(v, def string) string {
 // deps 扩展：管线挂在 Deps 上。
 func (d *Deps) pipeline() *parsing.Pipeline {
 	return &parsing.Pipeline{
-		Settings:  d.Settings,
 		Ledger:    d.Ledger,
-		ClientFor: clientFor,
+		ClientFor: ClientFor,
 	}
 }
 
@@ -107,7 +92,7 @@ func (d *Deps) handleParseTry(w http.ResponseWriter, r *http.Request) {
 
 // handleTestLLM 用当前配置发一次真实解析探测。
 func (d *Deps) handleTestLLM(w http.ResponseWriter, r *http.Request) {
-	client := clientFor()
+	client := ClientFor()
 	if client == nil {
 		writeErr(w, http.StatusBadRequest, "模型未配置完整（需要 API 地址、Key、模型名）")
 		return
@@ -115,7 +100,9 @@ func (d *Deps) handleTestLLM(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	res, err := client.Parse(r.Context(), "昨天买了双鞋 329", time.Now().Format("2006-01-02 15:04"), nil)
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
+		// 错误细节只进日志（可能含上游响应体/端点信息，不透传前端）
+		log.Printf("test-llm: %v", err)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": "连接失败，请检查 API 地址与 Key（详情见服务端日志）"})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

@@ -23,9 +23,8 @@ const (
 )
 
 type Intent struct {
-	Kind    IntentKind
-	Seq     int64  // void: #编号
-	Text    string
+	Kind IntentKind
+	Seq  int64 // void: #编号
 }
 
 var reVoid    = regexp.MustCompile(`^撤销\s*#?(\d+)`)
@@ -37,7 +36,7 @@ func MatchIntent(text string) Intent {
 
 	if m := reVoid.FindStringSubmatch(s); m != nil {
 		seq, _ := strconv.ParseInt(m[1], 10, 64)
-		return Intent{Kind: IntentVoid, Seq: seq, Text: s}
+		return Intent{Kind: IntentVoid, Seq: seq}
 	}
 	if m := reVoidAlt.FindStringSubmatch(s); m != nil {
 		num := m[1]
@@ -45,9 +44,9 @@ func MatchIntent(text string) Intent {
 			num = m[2]
 		}
 		seq, _ := strconv.ParseInt(num, 10, 64)
-		return Intent{Kind: IntentVoid, Seq: seq, Text: s}
+		return Intent{Kind: IntentVoid, Seq: seq}
 	}
-	return Intent{Kind: IntentUnknown, Text: s}
+	return Intent{Kind: IntentUnknown}
 }
 
 // ---------- 以下为本地兜底启发式（仅模型不可用时使用） ----------
@@ -102,8 +101,16 @@ func isQueryMonth(s, nowText string) (month string, ok bool) {
 func isQueryText(s string) bool {
 	hasWhat := strings.Contains(s, "多少") || strings.Contains(s, "怎么样") || strings.Contains(s, "汇总") || strings.Contains(s, "统计")
 	hasScope := strings.Contains(s, "花") || strings.Contains(s, "支出") || strings.Contains(s, "收入") || strings.Contains(s, "结余") || strings.Contains(s, "用了") || strings.Contains(s, "消费")
-	// 形如「午饭 28」的记账文本不含疑问词
-	return hasWhat && hasScope && !strings.Contains(s, "块") && !regexp.MustCompile(`[0-9]`).MatchString(strings.TrimPrefix(s, "上个月"))
+	if !hasWhat || !hasScope {
+		return false
+	}
+	// 排除记账文本：金额 token（数字紧跟 元/块/角 或小数）或「X瓶/X个」类数量词。
+	// 「12月花了多少」的月份数字不能按此排除——月份数字后跟「月」。
+	amountLike := regexp.MustCompile(`[0-9]+(?:\.[0-9]+)?(?:元|块|角|毛|分)|[0-9]+\.[0-9]|[两\d]+\s*(个|只|瓶|杯|盒|包|箱|斤|kg|公斤|份|碗|桶|条|件|双|套)`)
+	cleaned := strings.TrimSpace(s)
+	// 剥掉「12月/1月」这类月份表达后再判断金额形态
+	cleaned = regexp.MustCompile(`(今年|去年)?\d{1,2}月`).ReplaceAllString(cleaned, "")
+	return !amountLike.MatchString(cleaned)
 }
 
 func currentYear(nowText string) int {

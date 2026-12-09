@@ -1,5 +1,5 @@
 // Command tallybook 是自托管聊天记账系统的单进程入口：
-// 管理 API、QQ 渠道适配与后台 worker 同进程运行。
+// 管理 API、微信渠道适配与后台 worker 同进程运行。
 package main
 
 import (
@@ -95,7 +95,6 @@ func run() error {
 
 	// 解析管线。
 	pipeline := &parsing.Pipeline{
-		Settings:  store,
 		Ledger:    ledgerSvc,
 		ClientFor: webapi.ClientFor,
 	}
@@ -103,18 +102,19 @@ func run() error {
 	// 微信渠道：settings 有 bot_token 时自动恢复连接。
 	inboxStore := inbox.NewStore(database, store, pipeline, ledgerSvc)
 	if err := inboxStore.RecoverStartup(); err != nil {
-		log.Printf("startup recover: %v", err)
+		return fmt.Errorf("startup recover: %w", err)
 	}
 	// 澄清闭环：pipeline 读取 open 草稿上下文（原文+追问）拼进模型输入。
 	pipeline.OpenDraft = inboxStore.OpenDraftContext
 
 	// deps 先建：连接器通过带锁 holder 注入，换绑/回执两侧并发安全。
+	// 连接器变量一律经 deps.GetConn/SetConn 存取（带锁）——裸局部变量会被
+	// 绑定回调 goroutine 与主 goroutine 并发读写（-race 报数据竞争）。
 	deps := &webapi.WechatDeps{Manager: nil, Store: inboxStore, Settings: store}
 	webapi.SetWechatDeps(deps)
 
-	var conn *wechat.Connector
 	if tok := store.Get("wechat.bot_token"); tok != "" {
-		conn = wechat.NewConnector(tok, store.Get("wechat.baseurl"), store.Get("wechat.channel_version"),
+		conn := wechat.NewConnector(tok, store.Get("wechat.baseurl"), store.Get("wechat.channel_version"),
 			func(ev wechat.InboundEvent) {
 				// 事务A：落库幂等；worker 异步处理
 				ok, err := inboxStore.Ingest(ctx, inbox.Inbound{
@@ -139,24 +139,24 @@ func run() error {
 		deps.SetConn(conn)
 	}
 
-	var bindMgr *wechat.Manager
-	bindMgr = &wechat.Manager{
+	bindMgr := &wechat.Manager{
 		OnConfirmed: func(bctx context.Context, res wechat.QRStatus) error {
 			// 保存凭证 + 启动连接
 			if err := store.Update(map[string]string{
 				"wechat.bot_token":     res.BotToken,
-				"wechat.baseurl":       orDefaultStr(res.BaseURL, "https://ilinkai.weixin.qq.com"),
+				"wechat.baseurl":       orDefaultStr(res.BaseURL, wechat.DefaultBaseURL),
 				"wechat.ilink_bot_id":  res.BotID,
 				"wechat.ilink_user_id": res.UserID,
 			}); err != nil {
 				return err
 			}
-			if conn != nil {
-				conn.Stop()
+			// 旧连接器停掉（带锁读取；换绑并发由 Manager 单会话 + SetConn 锁保证）
+			if c := deps.GetConn(); c != nil {
+				c.Stop()
 			}
 			// 注意：连接器必须用应用级 ctx——绑定会话的 ctx 在会话结束即取消，
 			// 会把刚启动的收消息循环一起杀掉。
-			conn = wechat.NewConnector(res.BotToken, res.BaseURL, store.Get("wechat.channel_version"),
+			conn := wechat.NewConnector(res.BotToken, res.BaseURL, store.Get("wechat.channel_version"),
 				func(ev wechat.InboundEvent) {
 					_, _ = inboxStore.Ingest(ctx, inbox.Inbound{
 						Channel: ev.Channel, BotID: res.BotID,
@@ -220,6 +220,7 @@ func run() error {
 	go inboxStore.RunWorker(ctx)
 	go inboxStore.RunReplyWorker(ctx)
 	go inboxStore.RunPendingOpSweep(ctx)
+	go inboxStore.RunRetentionSweep(ctx)
 
 	mux := webapi.NewRouter(store, ledgerSvc)
 

@@ -159,10 +159,7 @@ func (s *BindSession) poll(ctx context.Context, m *Manager) {
 		s.mu.Lock()
 		vcode := s.verify
 		s.mu.Unlock()
-		if vcode != "" {
-			// 协议：带 verify_code 的那次轮询本身不带（need_verifycode 后下一次才带）
-			// 实现：verify 已暂存，本次轮询带上
-		}
+		// 协议：PIN 暂存后由下一次轮询携带（本条 GetQRCodeStatus 带上即消费）
 
 		st, err := s.client.GetQRCodeStatus(ctx, s.qrcode, vcode)
 		if err != nil {

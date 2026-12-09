@@ -53,11 +53,11 @@ func (s *Service) ExportCSV(month string) ([]byte, error) {
 			date,
 			txnTime,
 			dirLabel(dir),
-			catName,
+			sanitizeCSVCell(catName),
 			FormatCents(cents),
-			payment,
-			note,
-			source,
+			sanitizeCSVCell(payment),
+			sanitizeCSVCell(note),
+			sanitizeCSVCell(source),
 			statusLabel(status),
 		}); err != nil {
 			return nil, err
@@ -71,6 +71,19 @@ func (s *Service) ExportCSV(month string) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// sanitizeCSVCell 中和公式注入：Excel/LibreOffice 会把 = + - @ 开头的单元格
+// 当公式执行（=cmd|'/c calc'!A1）。前置单引号使其按文本解析。
+func sanitizeCSVCell(s string) string {
+	if s == "" {
+		return s
+	}
+	switch s[0] {
+	case '=', '+', '-', '@':
+		return "'" + s
+	}
+	return s
 }
 
 func dirLabel(d string) string {

@@ -2,6 +2,7 @@ package ledger
 
 import (
 	"fmt"
+	"strings"
 )
 
 // Category 是分类选项。
@@ -56,10 +57,16 @@ func (s *Service) CreateCategory(direction Direction, name string) (*Category, e
 	if name == "" || len(name) > 20 {
 		return nil, validErr("分类名必须为 1-20 字")
 	}
+	var sort int
+	if err := s.db.QueryRow(
+		`SELECT COALESCE(MAX(sort)+1, 1) FROM categories WHERE direction=?`, string(direction),
+	).Scan(&sort); err != nil {
+		return nil, err
+	}
 	res, err := s.db.Exec(
 		`INSERT INTO categories(direction, name, sort, enabled)
-		 VALUES (?,?, COALESCE((SELECT MAX(sort)+1 FROM categories WHERE direction=?), 1), 1)`,
-		string(direction), name, string(direction),
+		 VALUES (?,?,?, 1)`,
+		string(direction), name, sort,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("%w: 分类名可能已存在", ErrValidation)
@@ -68,7 +75,7 @@ func (s *Service) CreateCategory(direction Direction, name string) (*Category, e
 	if err != nil {
 		return nil, err
 	}
-	return &Category{ID: id, Direction: direction, Name: name, Sort: 0, Enabled: true}, nil
+	return &Category{ID: id, Direction: direction, Name: name, Sort: sort, Enabled: true}, nil
 }
 
 // UpdateCategory 修改分类名/启停/排序。
@@ -96,6 +103,11 @@ func (s *Service) UpdateCategory(id int64, name string, sort *int, enabled *bool
 	args = append(args, id)
 	res, err := s.db.Exec(`UPDATE categories SET `+joinSets(sets)+` WHERE id = ?`, args...)
 	if err != nil {
+		// 改名撞 UNIQUE(direction, name) 约束：与 CreateCategory 同语义包装，
+		// 避免裸驱动错误以 500 直出前端。
+		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
+			return fmt.Errorf("%w: 分类名可能已存在", ErrValidation)
+		}
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {

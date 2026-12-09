@@ -19,7 +19,7 @@ func (d *Deps) listOpenDrafts(w http.ResponseWriter, _ *http.Request) {
 		 WHERE g.status = 'open'
 		 ORDER BY g.created_at DESC LIMIT 100`)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, "内部错误")
 		return
 	}
 	defer rows.Close()
@@ -39,7 +39,7 @@ func (d *Deps) listOpenDrafts(w http.ResponseWriter, _ *http.Request) {
 		var it draft
 		var evID sql.NullInt64
 		if err := rows.Scan(&it.ID, &it.DraftNo, &evID, &it.Payload, &it.CreateAt, &it.RawText); err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
+			writeErr(w, http.StatusInternalServerError, "内部错误")
 			return
 		}
 		if evID.Valid {
@@ -56,10 +56,17 @@ func (d *Deps) listOpenDrafts(w http.ResponseWriter, _ *http.Request) {
 		it.Text, it.Clarify, it.Kind = pl.Text, pl.Clarify, pl.Kind
 		items = append(items, it)
 	}
+	if err := rows.Err(); err != nil {
+		writeErr(w, http.StatusInternalServerError, "内部错误")
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 // resolveDraft 补全草稿入账：金额（分）+ 方向 + 可选分类/日期/备注。
+// 入账与草稿置 resolved 必须在同一短事务：分开提交时第二步失败会把草稿留在
+// open 状态，用户重试即重复入账（webapi 是第二个写入方，单写连接串行化
+// 依然保护 MAX(seq)+1 分配——事务内不再对 *sql.DB 发查询）。
 func (d *Deps) resolveDraft(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r)
 	if !ok {
@@ -80,7 +87,26 @@ func (d *Deps) resolveDraft(w http.ResponseWriter, r *http.Request) {
 	if body.Date == "" {
 		body.Date = tz.TodayString()
 	}
-	tx, err := d.Ledger.CreateTx(ledger.TxnInput{
+	tx, err := d.Ledger.DB().Begin()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "内部错误")
+		return
+	}
+	defer tx.Rollback()
+
+	// 先认领草稿（open→resolved 守卫防重复执行；0 行 = 已处理/不存在）
+	res, err := tx.Exec(
+		`UPDATE pending_drafts SET status='resolved', updated_at=?
+		 WHERE id=? AND status='open'`, nowUTC(), id)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "内部错误")
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		writeErr(w, http.StatusNotFound, "草稿不存在或已处理")
+		return
+	}
+	txIn, err := d.Ledger.CreateTxInTx(tx, ledger.TxnInput{
 		Direction:     ledger.Direction(body.Direction),
 		AmountCents:   body.AmountCents,
 		CategoryID:    body.CategoryID,
@@ -93,21 +119,17 @@ func (d *Deps) resolveDraft(w http.ResponseWriter, r *http.Request) {
 		writeLedgerErr(w, err)
 		return
 	}
-	// 草稿置 resolved（同一短事务语义由两步组成；失败回滚由 ledger 内部保证）
-	if _, err := d.Ledger.DB().Exec(
-		`UPDATE pending_drafts SET status='resolved', updated_at=?
-		 WHERE id=? AND status='open'`, nowUTC(), id); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	// 入站事件置 done（若仍 processing/received）
-	if _, err := d.Ledger.DB().Exec(
+	// 入站事件置 done（若仍 processing/received）；失败非致命（重试幂等）
+	if _, err := tx.Exec(
 		`UPDATE inbound_events SET status='done'
 		 WHERE id = (SELECT inbound_event_id FROM pending_drafts WHERE id=?) AND status IN ('received','processing')`, id); err != nil {
-		// 非致命
 		_ = err
 	}
-	writeJSON(w, http.StatusOK, tx)
+	if err := tx.Commit(); err != nil {
+		writeErr(w, http.StatusInternalServerError, "内部错误")
+		return
+	}
+	writeJSON(w, http.StatusOK, txIn)
 }
 
 // cancelDraft 放弃草稿。
@@ -119,7 +141,7 @@ func (d *Deps) cancelDraft(w http.ResponseWriter, r *http.Request) {
 	res, err := d.Ledger.DB().Exec(
 		`UPDATE pending_drafts SET status='cancelled', updated_at=? WHERE id=? AND status='open'`, nowUTC(), id)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, "内部错误")
 		return
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
@@ -137,7 +159,7 @@ func (d *Deps) listFailedEvents(w http.ResponseWriter, _ *http.Request) {
 		`SELECT id, message_id, COALESCE(raw_text,''), COALESCE(fail_reason,''), retries, received_at
 		 FROM inbound_events WHERE status='failed' ORDER BY received_at DESC LIMIT 50`)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, "内部错误")
 		return
 	}
 	defer rows.Close()
@@ -153,10 +175,14 @@ func (d *Deps) listFailedEvents(w http.ResponseWriter, _ *http.Request) {
 	for rows.Next() {
 		var it failedEvent
 		if err := rows.Scan(&it.ID, &it.MessageID, &it.Text, &it.Reason, &it.Retries, &it.ReceivedAt); err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
+			writeErr(w, http.StatusInternalServerError, "内部错误")
 			return
 		}
 		items = append(items, it)
+	}
+	if err := rows.Err(); err != nil {
+		writeErr(w, http.StatusInternalServerError, "内部错误")
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
@@ -170,7 +196,7 @@ func (d *Deps) retryFailedEvent(w http.ResponseWriter, r *http.Request) {
 	res, err := d.Ledger.DB().Exec(
 		`UPDATE inbound_events SET status='received', retries=0, fail_reason=NULL, next_retry_at=NULL WHERE id=? AND status='failed'`, id)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
+		writeErr(w, http.StatusInternalServerError, "内部错误")
 		return
 	}
 	if n, _ := res.RowsAffected(); n == 0 {

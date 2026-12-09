@@ -46,12 +46,12 @@ func newStubServer(t *testing.T, statuses []string) (*httptest.Server, *[]*http.
 
 func TestBindSessionConfirmFlow(t *testing.T) {
 	srv, _ := newStubServer(t, []string{"wait", "scaned", "confirmed"})
-	var confirmed QRStatus
-	var confirmCalls int
+	// OnConfirmed 在会话 goroutine 里执行：回调侧用 channel 传递，
+	// 主 goroutine 只在收到信号后读取（-race 干净）。
+	confirmedCh := make(chan QRStatus, 1)
 	mgr := &Manager{
 		OnConfirmed: func(_ context.Context, res QRStatus) error {
-			confirmed = res
-			confirmCalls++
+			confirmedCh <- res
 			return nil
 		},
 		NewClient: func(baseURL, token, cv string) *Client { return New(srv.URL, token, cv) },
@@ -78,8 +78,13 @@ func TestBindSessionConfirmFlow(t *testing.T) {
 	if phase != BindConfirmed {
 		t.Fatalf("phase = %s, want confirmed", phase)
 	}
-	if confirmCalls != 1 || confirmed.BotToken != "tok-xyz" || confirmed.UserID != "user-9" || confirmed.BotID != "bot-1" {
-		t.Fatalf("confirmed = %+v calls=%d", confirmed, confirmCalls)
+	select {
+	case res := <-confirmedCh:
+		if res.BotToken != "tok-xyz" || res.UserID != "user-9" || res.BotID != "bot-1" {
+			t.Fatalf("confirmed = %+v", res)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("OnConfirmed not called")
 	}
 }
 

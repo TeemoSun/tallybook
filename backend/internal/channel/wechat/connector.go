@@ -2,6 +2,7 @@ package wechat
 
 import (
 	"context"
+	"errors"
 	"log"
 	"strings"
 	"sync"
@@ -14,7 +15,6 @@ type Connector struct {
 	client      *Client
 	handler     func(InboundEvent)
 	healthy     bool
-	lastEventAt *time.Time
 	lastError   string
 	needRescan  bool
 	pauseUntil  time.Time
@@ -113,13 +113,6 @@ func (c *Connector) NeedRescan() bool {
 	return c.needRescan
 }
 
-// LastEventAt 最后收消息时间。
-func (c *Connector) LastEventAt() *time.Time {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	return c.lastEventAt
-}
-
 // LastError 最近错误文本。
 func (c *Connector) LastError() string {
 	c.mu.RLock()
@@ -154,7 +147,7 @@ func (c *Connector) loop(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			if err == ErrSessionExpired {
+			if errors.Is(err, ErrSessionExpired) {
 				// 会话过期：暂停 1h，标记需重扫
 				c.mu.Lock()
 				c.pauseUntil = time.Now().Add(time.Hour)
@@ -180,7 +173,6 @@ func (c *Connector) loop(ctx context.Context) {
 		}
 		now := time.Now()
 		c.mu.Lock()
-		c.lastEventAt = &now
 		c.lastError = ""
 		c.mu.Unlock()
 
@@ -200,7 +192,6 @@ func (c *Connector) loop(ctx context.Context) {
 			}
 			ev := InboundEvent{
 				Channel:        "wechat",
-				BotID:          c.client.Token[:min(8, len(c.client.Token))], // 仅日志区分用途
 				ConversationID: m.SessionID,
 				MessageID:      itoa(m.MessageID),
 				SenderOpenID:   m.FromUserID,
@@ -209,7 +200,6 @@ func (c *Connector) loop(ctx context.Context) {
 				Text:           text,
 				ContextToken:   m.ContextToken,
 			}
-			// BotID 应取 confirmed 时的 ilink_bot_id；连接器持有
 			ev.BotID = c.botID()
 			c.handler(ev)
 		}

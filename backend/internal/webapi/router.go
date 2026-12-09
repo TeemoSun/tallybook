@@ -68,15 +68,12 @@ func NewRouter(store *settings.Store, ledgerSvc *ledger.Service) http.Handler {
 	// 不带方法限定，让 /api/ 前缀路由（更具体）自然优先。
 	mux.Handle("/", web.Handler())
 
-	// TODO(M2): /api/drafts /api/parse-try；TODO(M3): /api/bind-codes /api/overview
-	// TODO(M3.5): /qq/callback（验签保护）
-
 	// CSRF 纵深防御（§13.3）：变更类请求校验 Sec-Fetch-Site
 	return logMiddleware(secFetchGuard(mux))
 }
 
 func (d *Deps) handleReadyz(w http.ResponseWriter, _ *http.Request) {
-	// TODO(M3): 汇报 QQ 连接器健康状态。
+	// 连接器健康经 /api/wechat/bind/status 与 /api/overview 汇报。
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 

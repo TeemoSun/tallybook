@@ -11,6 +11,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -43,8 +44,6 @@ type Store struct {
 	ledger   *ledger.Service
 	// SendReply 由渠道连接器实现（回执 worker 在事务外调用）。
 	SendReply func(ctx context.Context, toUser, contextToken, text string) error
-	// OnChannelLost 在 -14/401 等会话失效时通知装配层（更新渠道状态显示）。
-	OnChannelLost func(reason string)
 }
 
 func NewStore(database *sql.DB, st *settings.Store, pl *parsing.Pipeline, ld *ledger.Service) *Store {
@@ -267,9 +266,13 @@ func (s *Store) handleEvent(ctx context.Context, eventID int64, text, sender, ct
 		}
 
 	case "confirm_op", "cancel_op":
-		// 确认流：本消息是对某个 pending op 的应答
+		// 确认流：本消息是对某个 pending op 的应答（「确认 #O3」定向，纯「确认」取最新）
 		tx.Rollback()
-		s.handleConfirm(ctx, eventID, text, draft.Kind, sender, ctxToken, now)
+		var opNo int64
+		if draft.PendingOp != nil {
+			opNo = draft.PendingOp.Seq
+		}
+		s.handleConfirm(ctx, eventID, text, draft.Kind, sender, ctxToken, now, opNo)
 		return
 
 	default:
@@ -281,7 +284,9 @@ func (s *Store) handleEvent(ctx context.Context, eventID int64, text, sender, ct
 	}
 
 	if err := tx.Commit(); err != nil {
-		log.Printf("inbox: 事务C提交失败 ev=%d: %v", eventID, err)
+		// Commit 失败 = 事务C 整体未持久化（defer 已回滚）：事件停在 processing，
+		// 必须复位重试，否则不再被认领、回执永久丢失（与事务内失败同语义）。
+		s.retryOrFail(eventID, retries, "事务提交失败: "+err.Error())
 	}
 }
 
@@ -335,10 +340,10 @@ func (s *Store) savePendingOpTx(tx *sql.Tx, eventID int64, op *parsing.PendingOp
 
 // handleConfirm 执行/放弃一个 pending op。写操作在事务外执行（单写连接死锁防线），
 // 事务内只做 claim（pending→confirmed/cancelled 翻转守卫）与回执入队。
-func (s *Store) handleConfirm(ctx context.Context, eventID int64, text, kind, sender, ctxToken, now string) {
+func (s *Store) handleConfirm(ctx context.Context, eventID int64, text, kind, sender, ctxToken, now string, opNo int64) {
 	confirm := kind == "confirm_op"
 
-	// claim：取最新 pending op 并翻转状态（守卫防重复执行）
+	// claim：按 op_no（定向「确认 #O3」）或最新 pending op 翻转状态（守卫防重复执行）
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return
@@ -346,12 +351,23 @@ func (s *Store) handleConfirm(ctx context.Context, eventID int64, text, kind, se
 	defer tx.Rollback()
 	var opID int64
 	var opType, payload string
-	q := `SELECT id, op_type, payload FROM pending_ops WHERE status='pending' ORDER BY id DESC LIMIT 1`
-	err = tx.QueryRowContext(ctx, q).Scan(&opID, &opType, &payload)
+	q := `SELECT id, op_type, payload FROM pending_ops WHERE status='pending'`
+	var args []any
+	if opNo > 0 {
+		q += ` AND op_no=?`
+		args = append(args, opNo)
+	}
+	q += ` ORDER BY id DESC LIMIT 1`
+	err = tx.QueryRowContext(ctx, q, args...).Scan(&opID, &opType, &payload)
 	if err == sql.ErrNoRows {
 		// 没有待确认的操作
-		msg := "没有待确认的操作。"
-		if !confirm {
+		var msg string
+		switch {
+		case opNo > 0:
+			msg = fmt.Sprintf("没有编号 #O%d 的待确认操作（可能已过期或已处理）。", opNo)
+		case confirm:
+			msg = "没有待确认的操作。"
+		default:
 			msg = "当前没有要取消的操作。"
 		}
 		if err := commitReplyAndDone(tx, eventID, msg, now); err != nil {
@@ -481,12 +497,24 @@ func (s *Store) executeOp(op parsing.PendingOp) (string, error) {
 		var added []addedTx
 		today := tz.TodayString()
 		for _, e := range op.Entries {
+			// 分类提示与日期在确认流中保持与裁决一致（不静默落待分类/今天）
+			var catID any
+			if e.CategoryHint != "" {
+				if c, err := s.ledger.FindCategoryByName(ledger.Direction(e.Direction), e.CategoryHint); err == nil && c != nil {
+					catID = c.ID
+				}
+			}
+			txnDate := today
+			if e.Date != "" {
+				txnDate = e.Date
+			}
 			created, err := s.ledger.CreateTx(ledger.TxnInput{
 				Direction:     ledger.Direction(e.Direction),
 				AmountCents:   e.AmountCents,
+				CategoryID:    catIDPtr(catID),
 				PaymentMethod: e.PaymentHint,
 				Note:          e.Note,
-				TxnDate:       today,
+				TxnDate:       txnDate,
 				Source:        "wechat",
 			})
 			if err != nil {
@@ -591,6 +619,22 @@ type addedTx struct {
 	cents  int64
 	date   string
 	income bool
+}
+
+// catIDPtr 把分类查询结果转为 TxnInput 的指针形态（0 值/未命中 = nil 待分类）。
+func catIDPtr(v any) *int64 {
+	switch id := v.(type) {
+	case int64:
+		if id > 0 {
+			return &id
+		}
+	case int:
+		if id > 0 {
+			p := int64(id)
+			return &p
+		}
+	}
+	return nil
 }
 
 // composeRecordReply 生成入账回执（方案C，微信 Markdown 渲染）：加粗标题 +
@@ -699,7 +743,7 @@ func (s *Store) RunReplyWorker(ctx context.Context) {
 			continue
 		}
 		// 渠道失效：冻结（不烧 attempts），渠道恢复后继续投递
-		if sendErr == ErrSessionLost {
+		if errors.Is(sendErr, ErrSessionLost) {
 			s.db.Exec(`UPDATE outbound_replies SET next_retry_at=?, last_error=? WHERE id=?`,
 				time.Now().UTC().Add(30*time.Second).Format(time.RFC3339), sendErr.Error(), id)
 			continue

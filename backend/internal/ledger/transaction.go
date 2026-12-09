@@ -23,7 +23,31 @@ func (s *Service) CreateTx(in TxnInput) (*Transaction, error) {
 		return nil, err
 	}
 	defer tx.Rollback()
+	t, err := insertTx(tx, in)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return s.GetTx(t.ID)
+}
 
+// CreateTxInTx 在调用方提供的事务内创建流水（resolveDraft 等需要把
+// 入账与其他写入原子提交的场景）。校验通过后插入，不提交事务；
+// 注意：事务内不得再对同一 *sql.DB 发起查询（单写连接死锁防线）。
+func (s *Service) CreateTxInTx(tx *sql.Tx, in TxnInput) (*Transaction, error) {
+	if err := in.validate(); err != nil {
+		return nil, err
+	}
+	if err := s.validateCategoryInTx(tx, in.Direction, in.CategoryID); err != nil {
+		return nil, err
+	}
+	return insertTx(tx, in)
+}
+
+// insertTx 在给定事务内完成 seq 分配与插入（调用方负责提交）。
+func insertTx(tx *sql.Tx, in TxnInput) (*Transaction, error) {
 	var seq int64
 	if err := tx.QueryRow(
 		`SELECT COALESCE(MAX(seq), 0) + 1 FROM transactions`,
@@ -47,10 +71,20 @@ func (s *Service) CreateTx(in TxnInput) (*Transaction, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
+	return &Transaction{
+		ID: id, Seq: seq, Direction: in.Direction, AmountCents: in.AmountCents,
+		CategoryID: in.CategoryID, PaymentMethod: nullStr(in.PaymentMethod),
+		Note: nullStr(in.Note), TxnDate: in.TxnDate, TxnTime: nullStr(in.TxnTime),
+		Source: in.Source, Status: Active, CreatedAt: now, UpdatedAt: now,
+	}, nil
+}
+
+// nullStr 空串归零值（与 nullIfEmpty 落库行为一致）。
+func nullStr(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return ""
 	}
-	return s.GetTx(id)
+	return s
 }
 
 // UpdateTx 修改流水（仅 active 可改；seq 与编号不变）。
@@ -220,7 +254,7 @@ func (s *Service) ListTx(f TxFilter) ([]Transaction, error) {
 		args = append(args, *f.CategoryID)
 	}
 	if f.Q != "" {
-		conds = append(conds, "(t.note LIKE ? OR t.payment_method LIKE ?)")
+		conds = append(conds, "(t.note LIKE ? ESCAPE '\\' OR t.payment_method LIKE ? ESCAPE '\\')")
 		pat := "%" + escapeLike(f.Q) + "%"
 		args = append(args, pat, pat)
 	}

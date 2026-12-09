@@ -230,6 +230,27 @@ func contains(s, sub string) bool {
 	})()
 }
 
+// 回归：备注等用户可控字段以 = + - @ 开头时必须中和，防止 Excel 打开导出文件执行公式。
+func TestExportCSVSanitizesFormulaInjection(t *testing.T) {
+	s := newLedger(t)
+	mustCreate(t, s, ledger.TxnInput{Direction: ledger.Expense, AmountCents: 100, TxnDate: "2026-12-06", Source: "manual", Note: "=cmd|'/c calc'!A1"})
+	mustCreate(t, s, ledger.TxnInput{Direction: ledger.Expense, AmountCents: 200, TxnDate: "2026-12-06", Source: "manual", Note: "-1+1"})
+
+	data, err := s.ExportCSV("2026-12")
+	if err != nil {
+		t.Fatalf("csv: %v", err)
+	}
+	text := string(data)
+	if contains(text, "\"=cmd") || contains(text, "\n=cmd") {
+		t.Fatalf("公式未被中和: %q", text)
+	}
+	for _, want := range []string{"'=cmd|'/c calc'!A1", "'-1+1"} {
+		if !contains(text, want) {
+			t.Fatalf("csv missing sanitized %q in %q", want, text)
+		}
+	}
+}
+
 func TestCategoryCRUD(t *testing.T) {
 	s := newLedger(t)
 	cat, err := s.CreateCategory(ledger.Expense, "宠物")

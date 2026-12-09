@@ -79,12 +79,6 @@ type Result struct {
 	Note string `json:"note,omitempty"`
 }
 
-// ToolCall 是模型发起的一次只读工具调用。
-type ToolCall struct {
-	Name string          `json:"name"`
-	Args json.RawMessage `json:"arguments,omitempty"`
-}
-
 // 工具名（只读查询，直接执行不需确认）。
 const (
 	ToolSearchTx   = "search_transactions" // 按月/方向/分类名/关键词查流水

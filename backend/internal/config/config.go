@@ -1,11 +1,10 @@
 // Package config 从环境变量读取进程级配置与首次启动种子值。
-// 运行时业务配置（模型/QQ/保留期）以 settings 表为准，环境变量只在对应键不存在时写入（见 settings.Seed）。
+// 运行时业务配置（模型/微信渠道/保留期）以 settings 表为准，环境变量只在对应键不存在时写入（见 settings.Seed）。
 package config
 
 import (
 	"fmt"
 	"os"
-	"strconv"
 )
 
 type Config struct {
@@ -44,16 +43,6 @@ func FromEnv() (*Config, error) {
 func envDefault(key, def string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
-	}
-	return def
-}
-
-// IntDefault 解析整型环境变量，失败或缺失返回默认值（用于种子值容错）。
-func IntDefault(key string, def int64) int64 {
-	if v := os.Getenv(key); v != "" {
-		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
-			return n
-		}
 	}
 	return def
 }

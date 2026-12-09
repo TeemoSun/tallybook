@@ -105,12 +105,17 @@ func FindDate(text string, now time.Time) (DateHit, bool) {
 	return DateHit{}, false
 }
 
-// buildDate 构造合法日期；月份/日期非法返回 false。
+// buildDate 构造合法日期；月份/日期非法或日溢出当月（如 2月30日）返回 false
+// ——time.Date 会把溢出日静默归一到下月，那不是用户说的日期，必须澄清。
 func buildDate(y, mo, d, curYear int) (string, bool) {
 	if mo < 1 || mo > 12 || d < 1 || d > 31 || y < 2000 || y > curYear+1 {
 		return "", false
 	}
-	return time.Date(y, time.Month(mo), d, 0, 0, 0, 0, tz.Location).Format("2006-01-02"), true
+	t := time.Date(y, time.Month(mo), d, 0, 0, 0, 0, tz.Location)
+	if t.Month() != time.Month(mo) || t.Day() != d {
+		return "", false
+	}
+	return t.Format("2006-01-02"), true
 }
 
 func weekdayFromName(name string) int {

@@ -61,13 +61,13 @@ func handleWechatBindStart(w http.ResponseWriter, r *http.Request) {
 	mgr := d.Manager
 	d.mu.Unlock()
 
-	id, png, err := mgr.StartBind(r.Context(), d.Settings.Get("wechat.channel_version"))
+	_, png, err := mgr.StartBind(r.Context(), d.Settings.Get("wechat.channel_version"))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	// 返回 PNG 二进制 + session id（header）
-	w.Header().Set("X-Bind-Session", id)
+	// 返回 PNG 二进制（前端轮询 /api/wechat/bind/status 获取状态；
+	// 单用户单会话，无需 session id 关联）
 	w.Header().Set("Content-Type", "image/png")
 	_, _ = w.Write(png)
 }
@@ -117,15 +117,20 @@ func handleWechatBindVerify(w http.ResponseWriter, r *http.Request) {
 
 // handleWechatUnbind 解绑。
 func handleWechatUnbind(w http.ResponseWriter, _ *http.Request) {
+	if wechatDeps == nil {
+		writeErr(w, http.StatusServiceUnavailable, "微信渠道未装配")
+		return
+	}
 	conn := wechatDeps.GetConn()
-	if wechatDeps == nil || conn == nil {
+	if conn == nil {
 		writeErr(w, http.StatusServiceUnavailable, "微信渠道未装配")
 		return
 	}
 	conn.Stop()
-	// 清 token（保留 channel_version）
+	// 清凭证（Clearable 哨兵 "-"：bot_token 是 secret 键，空串=保持不变，
+	// 传空串清不掉会导致重启后自动重连；ilink ids 非 secret，空串会被校验拒绝）
 	if err := wechatDeps.Settings.Update(map[string]string{
-		"wechat.bot_token": "", "wechat.ilink_bot_id": "", "wechat.ilink_user_id": "",
+		"wechat.bot_token": "-", "wechat.ilink_bot_id": "-", "wechat.ilink_user_id": "-",
 	}); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return

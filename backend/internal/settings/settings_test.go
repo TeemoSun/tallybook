@@ -28,7 +28,7 @@ func TestUpdateValidatesAndPersists(t *testing.T) {
 	store := newStore(t)
 
 	if err := store.Update(map[string]string{
-		"llm.base_url": "https://llm.example.com/v1",
+		"llm.base_url": "https://api.example.test/v1",
 		"llm.api_key":  "sk-test1234",
 		"llm.model":    "glm-5.3-flash",
 	}); err != nil {

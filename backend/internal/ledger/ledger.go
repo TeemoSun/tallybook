@@ -18,14 +18,6 @@ const (
 
 func (d Direction) Valid() bool { return d == Income || d == Expense }
 
-// Label 返回中文方向名。
-func (d Direction) Label() string {
-	if d == Income {
-		return "收入"
-	}
-	return "支出"
-}
-
 type Status string
 
 const (
@@ -64,7 +56,7 @@ type TxnInput struct {
 	Note          string
 	TxnDate       string // '2006-01-02'
 	TxnTime       string // '' 或 'HH:MM'
-	Source        string // manual | qq | web_parse_draft
+	Source        string // manual | wechat | web_parse_draft
 }
 
 func (in *TxnInput) validate() error {
@@ -126,8 +118,32 @@ func (s *Service) validateCategory(direction Direction, categoryID *int64) error
 	if err != nil {
 		return err
 	}
+	return checkCategory(direction, *categoryID, dir, enabled)
+}
+
+// validateCategoryInTx 事务内版本：用调用方事务连接校验分类（避免事务持有
+// 期间再对 *sql.DB 发查询触发单写连接死锁）。
+func (s *Service) validateCategoryInTx(tx *sql.Tx, direction Direction, categoryID *int64) error {
+	if categoryID == nil {
+		return nil
+	}
+	var enabled bool
+	var dir Direction
+	err := tx.QueryRow(
+		`SELECT direction, enabled FROM categories WHERE id = ?`, *categoryID,
+	).Scan(&dir, &enabled)
+	if err == sql.ErrNoRows {
+		return fmt.Errorf("%w: 分类 %d 不存在", ErrCategoryBad, *categoryID)
+	}
+	if err != nil {
+		return err
+	}
+	return checkCategory(direction, *categoryID, dir, enabled)
+}
+
+func checkCategory(direction Direction, id int64, dir Direction, enabled bool) error {
 	if !enabled {
-		return fmt.Errorf("%w: 分类 %d 已停用", ErrCategoryBad, *categoryID)
+		return fmt.Errorf("%w: 分类 %d 已停用", ErrCategoryBad, id)
 	}
 	if dir != direction {
 		return fmt.Errorf("%w: 分类方向与流水方向不一致", ErrCategoryBad)

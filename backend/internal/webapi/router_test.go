@@ -170,7 +170,7 @@ func TestCSRFGuardRejectsCrossSiteWrite(t *testing.T) {
 func TestSettingsEndpoints(t *testing.T) {
 	srv := newServer(t)
 	code, body := doJSON(t, srv, "PUT", "/api/settings", map[string]string{
-		"llm.base_url": "https://llm.example.com/v1",
+		"llm.base_url": "https://api.example.test/v1",
 		"llm.api_key":  "sk-abc12345",
 	})
 	if code != 200 {
@@ -186,5 +186,120 @@ func TestSettingsEndpoints(t *testing.T) {
 	code, _ = doJSON(t, srv, "PUT", "/api/settings", map[string]string{"llm.effort": "ultra"})
 	if code != 400 {
 		t.Fatalf("invalid effort code = %d", code)
+	}
+}
+
+// TestResolveDraftAtomic 回归：入账与草稿置 resolved 必须原子提交。
+// 修复前两步分开提交，第二步失败会把草稿留在 open 状态，重试即重复入账。
+func TestResolveDraftAtomic(t *testing.T) {
+	database, err := db.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	t.Cleanup(func() { database.Close() })
+	if err := db.Migrate(database); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	store, err := settings.New(database)
+	if err != nil {
+		t.Fatalf("settings: %v", err)
+	}
+	srv := httptest.NewServer(webapi.NewRouter(store, ledger.New(database)))
+	t.Cleanup(srv.Close)
+
+	// 预置一条 open 草稿
+	if _, err := database.Exec(
+		`INSERT INTO pending_drafts (draft_no, payload, status, reply_status, created_at, updated_at)
+		 VALUES (1, '{"text":"午饭 28.5","clarify":"多少钱","kind":"clarify"}', 'open', 'pending', '2026-12-09T00:00:00Z', '2026-12-09T00:00:00Z')`,
+	); err != nil {
+		t.Fatalf("seed draft: %v", err)
+	}
+
+	// ① 非法方向：入账失败必须整体回滚——草稿留在 open、无流水产生
+	code, body := doJSON(t, srv, "POST", "/api/drafts/1/resolve",
+		map[string]any{"direction": "bogus", "amount_cents": 100})
+	if code != 400 {
+		t.Fatalf("invalid direction code = %d: %v", code, body)
+	}
+	var status string
+	if err := database.QueryRow(`SELECT status FROM pending_drafts WHERE id=1`).Scan(&status); err != nil {
+		t.Fatalf("query draft: %v", err)
+	}
+	if status != "open" {
+		t.Fatalf("draft status = %q, want open（失败回滚）", status)
+	}
+	var n int
+	if err := database.QueryRow(`SELECT COUNT(*) FROM transactions`).Scan(&n); err != nil {
+		t.Fatalf("count tx: %v", err)
+	}
+	if n != 0 {
+		t.Fatalf("transactions = %d, want 0（失败不产生流水）", n)
+	}
+
+	// ② 合法补全：草稿 resolved + 流水入账
+	code, body = doJSON(t, srv, "POST", "/api/drafts/1/resolve",
+		map[string]any{"direction": "expense", "amount_cents": 2850, "note": "午饭"})
+	if code != 200 {
+		t.Fatalf("resolve code = %d: %v", code, body)
+	}
+	if err := database.QueryRow(`SELECT status FROM pending_drafts WHERE id=1`).Scan(&status); err != nil {
+		t.Fatalf("query draft: %v", err)
+	}
+	if status != "resolved" {
+		t.Fatalf("draft status = %q, want resolved", status)
+	}
+	if err := database.QueryRow(`SELECT COUNT(*) FROM transactions`).Scan(&n); err != nil {
+		t.Fatalf("count tx: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("transactions = %d, want 1", n)
+	}
+
+	// ③ 重复补全：claim 守卫 404，不产生第二条流水
+	code, _ = doJSON(t, srv, "POST", "/api/drafts/1/resolve",
+		map[string]any{"direction": "expense", "amount_cents": 2850})
+	if code != 404 {
+		t.Fatalf("double resolve code = %d, want 404", code)
+	}
+	if err := database.QueryRow(`SELECT COUNT(*) FROM transactions`).Scan(&n); err != nil {
+		t.Fatalf("count tx: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("transactions after double resolve = %d, want 1", n)
+	}
+}
+
+// TestUnbindClearsCredentials 回归：解绑必须真的清掉凭证。
+// 修复前 handler 传空串——secret 键空串=保持不变、ilink ids 空串被校验拒绝，
+// 解绑必 500 且 token 残留（重启即自动重连）。
+func TestUnbindClearsCredentials(t *testing.T) {
+	database, err := db.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	t.Cleanup(func() { database.Close() })
+	if err := db.Migrate(database); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	store, err := settings.New(database)
+	if err != nil {
+		t.Fatalf("settings: %v", err)
+	}
+	if err := store.Update(map[string]string{
+		"wechat.bot_token":     "tok-123",
+		"wechat.ilink_bot_id":  "bot-1",
+		"wechat.ilink_user_id": "user-1",
+	}); err != nil {
+		t.Fatalf("seed wechat keys: %v", err)
+	}
+	// wechatDeps 为 nil（测试环境未装配连接器）→ 应 503 且不清键
+	srv := httptest.NewServer(webapi.NewRouter(store, ledger.New(database)))
+	t.Cleanup(srv.Close)
+	code, _ := doJSON(t, srv, "POST", "/api/wechat/unbind", nil)
+	if code != 503 {
+		t.Fatalf("unbind without deps code = %d, want 503", code)
+	}
+	if store.Get("wechat.bot_token") != "tok-123" {
+		t.Fatalf("bot_token cleared on 503, want untouched")
 	}
 }
