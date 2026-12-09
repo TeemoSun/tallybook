@@ -41,11 +41,15 @@ type TotalGroup struct {
 
 // Result 是模型响应契约（§6.2）。
 type Result struct {
-	Intent     string      `json:"intent"` // record | plan | refund_or_transfer | out_of_scope
+	Intent     string      `json:"intent"` // record | plan | refund_or_transfer | out_of_scope | query | reply
 	Items      []Item      `json:"items"`
 	TotalGroup *TotalGroup `json:"total_group"`
 	Clarify    string      `json:"clarify"`
 	ScopeNote  string      `json:"scope_note"`
+	// query 裁决的月份（'YYYY-MM'，空 = 当前月；模型自行理解「上月/X月/今年几月」）
+	Month string `json:"month,omitempty"`
+	// reply 裁决的待确认草稿编号（0 = 未指定，模型从「#D12」这类原词提取）
+	DraftNo int64 `json:"draft_no,omitempty"`
 }
 
 var (
@@ -55,23 +59,33 @@ var (
 
 // SystemPrompt 构建每请求自包含的系统提示词（无状态接口不共享上下文）。
 func SystemPrompt(nowText string) string {
-	return "你是记账解析器。把用户消息解析为 JSON，只输出 JSON 本身，禁止 markdown 围栏或解释。结构：\n" +
-		`{"intent":"record|plan|refund_or_transfer|out_of_scope",` +
+	return "你是记账助手解析器。把用户消息解析为 JSON，只输出 JSON 本身，禁止 markdown 围栏或解释。结构：\n" +
+		`{"intent":"record|plan|refund_or_transfer|out_of_scope|query|reply",` +
 		`"items":[{"amount_evidence":"原文金额子串","direction_hint":"expense|income|unknown","category_hint":"标准分类名或空","payment_hint":"支付宝|微信|现金等或空","time_expression":"时间原词或空","note":"事项简称"}],` +
 		`"total_group":{"evidence":"合计原词","item_notes":["分项名"]}或null,` +
 		`"clarify":"歧义时要问的问题，无歧义为null",` +
-		`"scope_note":"转账/还款/退款等超范围提示，无则为null"}` + "\n" +
-		"规则：\n" +
-		"1. amount_evidence 必须是用户原文的连续子串，不要自己计算或转换金额。\n" +
-		"2. 一条消息包含多笔时（如「咖啡18打车22」）输出多个 items；「一共」合计时用 total_group。\n" +
-		"3. 金额歧义（如「两瓶水3元」可能是总价也可能单价）时 items 置空数组，在 clarify 提问。\n" +
+		`"scope_note":"转账/还款/退款等超范围提示，无则为null",` +
+		`"month":"查询月份 'YYYY-MM'，仅 intent=query 时填，空=当前月",` +
+		`"draft_no":0}` + "\n" +
+		"意图判定规则：\n" +
+		"1. intent=query：用户想查收支统计（如「本月花了多少」「上个月结余怎么样」「12月花了多少」「今年收入汇总」）。" +
+		"说法千差万别，只要语义是想看统计就算。month 填用户指的月份（从当前时间推算：上月、X月、今年几月），没指明就留空（=当前月）。" +
+		"查询消息里出现的数字是月份不是金额。\n" +
+		"2. intent=reply：用户在补充一条待确认草稿的金额（如单独发一个「32」「32.5元」，或「#D12 32」）。" +
+		"判定特征：消息几乎只有金额，没有事项/动作语义。draft_no 从「#D12」这类原词提取（没有则填 0）。" +
+		"注意：只发「32」按 reply 处理；但「早饭 32」有事项，是 record。\n" +
+		"3. intent=record：真实的收支记录（可多笔，items 逐笔给出）。\n" +
 		"4. 未来计划/预算 → intent=plan；转账/还款/退款 → intent=refund_or_transfer 并在 scope_note 说明；与记账无关 → intent=out_of_scope。\n" +
-		"5. 缺金额时 items 置空数组并在 clarify 询问金额。\n" +
-		"6. 当前时间：" + nowText + "（Asia/Shanghai）。相对时间（昨天/上周三等）填原词到 time_expression，由系统换算。\n" +
-		"7. note 是给人看的事项简称：抓住核心物品/商家（如「早饭」「夜宵·七星天」「可乐」），" +
+		"金额与条目规则：\n" +
+		"5. amount_evidence 必须是用户原文的连续子串，不要自己计算或转换金额。\n" +
+		"6. 一条消息包含多笔时（如「咖啡18打车22」）输出多个 items；「一共」合计时用 total_group。\n" +
+		"7. 金额歧义（如「两瓶水3元」可能是总价也可能单价）时 items 置空数组，在 clarify 提问。\n" +
+		"8. 缺金额时 items 置空数组并在 clarify 询问金额。\n" +
+		"9. 当前时间：" + nowText + "（Asia/Shanghai）。相对时间（昨天/上周三等）填原词到 time_expression，由系统换算。\n" +
+		"10. note 是给人看的事项简称：抓住核心物品/商家（如「早饭」「夜宵·七星天」「可乐」），" +
 		"必须剥掉「我/刚刚/吃了/花了/买了个/你记一下」这类填充词、动词框架和指令短语；" +
 		"不要照抄整句，最长 16 个字。\n" +
-		"8. category_hint 只能从这些标准分类里选（按消息语义就近选择，选不出填空串）：\n" +
+		"11. category_hint 只能从这些标准分类里选（按消息语义就近选择，选不出填空串）：\n" +
 		"   支出：餐饮、交通、购物、居住、娱乐、医疗、日用、通讯、其他；收入：工资、其他。\n" +
 		"   例：话费/流量→通讯；早饭/夜宵/奶茶→餐饮；打车/加油→交通；房租/水电→居住。"
 }
@@ -212,7 +226,7 @@ func DecodeContent(content string) (Result, error) {
 	}
 	// intent 枚举校验
 	switch res.Intent {
-	case "record", "plan", "refund_or_transfer", "out_of_scope":
+	case "record", "plan", "refund_or_transfer", "out_of_scope", "query", "reply":
 	default:
 		return Result{}, fmt.Errorf("intent 非法: %q", res.Intent)
 	}

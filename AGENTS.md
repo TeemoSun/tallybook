@@ -88,4 +88,4 @@ make migrate-new NAME=x # 新建迁移文件模板
 - 草稿补全、failed 重放、保留期清理、CSRF、热重建连接器等均已实现；QQ 残留已清。
 - CI/CD：`.github/workflows/docker-publish.yml` 在 push main / 打 tag 时跑 vet+test+前端构建 → amd64 冒烟（含 CSRF 403 断言、UID 1000 数据卷写）→ 发布多架构镜像到 `ghcr.io/teemosun/tallybook`（latest/日期/semver/sha 标签）。镜像构建细节见根 `Dockerfile`（pnpm → CGO=0 静态编译 → distroless nonroot）。
 - 部署：`deploy/compose.yaml`（数据卷 ./data 须在 部署主机 快照覆盖范围；端口只绑回环/内网，认证交给 反向代理）。M4 剩余事项=在 部署主机 上拉镜像起 compose + 反向代理 路由配置。
-- `parsing` 编排（2026-12-09 修订）：**配置了模型时所有记账消息一律先过 L3，模型裁决是终审**；L2 本地解析只是模型未配置/调用失败时的兜底；L1 确定性指令（撤销/查询/绑定/草稿回复）始终本地直判。改编排或提示词时同步更新计划 §6.1 与 `realmodel_test.go` 用例集（跑法：`TALLY_BASE_URL/TALLY_API_KEY` 环境变量下 `go test -run TestRealModelRegression`）。
+- `parsing` 编排（2026-12-09 二次修订）：**所有消息一律先过 L3，模型裁决是终审**；L1 本地直判只剩零歧义硬指令（撤销/绑定）——查询与纯金额补充的说法千差万别，由模型语义理解（query 带月份、reply 带草稿编号），本地启发式（`isQueryMonth`/`matchReplyIntent`）只是模型未配置/调用失败时的兜底。改编排或提示词时同步更新计划 §6.1 与 `realmodel_test.go` 用例集（跑法：`TALLY_BASE_URL/TALLY_API_KEY` 环境变量下 `go test -run TestRealModelRegression`）。

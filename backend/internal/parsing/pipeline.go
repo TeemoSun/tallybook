@@ -45,37 +45,22 @@ type Pipeline struct {
 }
 
 // ParseMessage 是唯一入口。
-// 编排（2026-12-09 修订）：配置了模型时，所有记账消息一律先过 L3——备注/分类
-// 的语义质量由模型负责，正则剥词不可靠；L2 本地解析降级为模型未配置或调用
-// 失败时的兜底。L1 确定性指令（撤销/查询/绑定/草稿回复）仍本地直判：那是指
-// 令而非记账内容，进模型反而有误判风险。金额证据复核（原文子串+本地重解析）
-// 与零误写不变。
+// 编排（2026-12-09 二次修订）：L1 只保留零歧义硬指令（撤销/绑定）；其余消息
+// ——包括查询与纯金额补充——一律先过 L3 模型裁决（说法千差万别，本地正则
+// 不可靠），模型不可用才降级 L2 本地兜底。金额证据复核与零误写不变。
 func (p *Pipeline) ParseMessage(ctx context.Context, text string, now time.Time) (Draft, error) {
 	nt := nowText(now)
 
-	// L1：确定性意图
-	it := MatchIntent(text, nt[:10])
+	// L1：确定性硬指令
+	it := MatchIntent(text)
 	switch it.Kind {
 	case IntentBind:
 		return Draft{Kind: "bind", Amount: it.Amount, ReplyText: "收到绑定码"}, nil
 	case IntentVoid:
 		return Draft{Kind: "void", Seq: it.Seq}, nil
-	case IntentQuery:
-		d := Draft{Kind: "query", Month: it.Month}
-		if p.Ledger != nil {
-			stats, err := p.Ledger.MonthStats(it.Month)
-			if err != nil {
-				return Draft{}, err
-			}
-			d.StatsReply = formatStatsReply(stats)
-			d.ReplyText = d.StatsReply
-		}
-		return d, nil
-	case IntentReply:
-		return Draft{Kind: "reply", DraftNo: it.DraftNo, Amount: it.Amount}, nil
 	}
 
-	// L3 优先：模型已配置则一律先过模型，其真实裁决（record/clarify/plan/…）
+	// L3 优先：模型已配置则一律先过模型，其真实裁决（record/clarify/query/reply/…）
 	// 即为终审；仅调用失败（ModelErr）时降级 L2 本地兜底。
 	if p.ClientFor != nil && p.ClientFor() != nil {
 		d, err := p.viaModel(ctx, text, nt)
@@ -87,6 +72,30 @@ func (p *Pipeline) ParseMessage(ctx context.Context, text string, now time.Time)
 	}
 
 	// L2：本地解析兜底（模型未配置或调用失败）
+	return p.localFallback(text, nt)
+}
+
+// localFallback 是模型不可用时的本地兜底（原 L2 层）：查询/纯金额用启发式
+// 识别，记账消息用本地解析。
+func (p *Pipeline) localFallback(text, nt string) (Draft, error) {
+	// 查询兜底（启发式，模型不可用时才走到这）
+	if month, ok := isQueryMonth(text, nt[:10]); ok {
+		d := Draft{Kind: "query", Month: month}
+		if p.Ledger != nil {
+			stats, err := p.Ledger.MonthStats(month)
+			if err != nil {
+				return Draft{}, err
+			}
+			d.StatsReply = formatStatsReply(stats)
+			d.ReplyText = d.StatsReply
+		}
+		return d, nil
+	}
+	// 纯金额/草稿回复兜底
+	if no, amt, ok := matchReplyIntent(text); ok {
+		return Draft{Kind: "reply", DraftNo: no, Amount: amt}, nil
+	}
+
 	exp := ParseExpense(text, nt)
 	if exp.IsPlan {
 		return Draft{Kind: "plan", ReplyText: "这是计划/预算，当前没有入账。实际购买后再发我一次。"}, nil
@@ -134,6 +143,28 @@ func (p *Pipeline) viaModel(ctx context.Context, text, nt string) (Draft, error)
 		return Draft{Kind: "refund_or_transfer", ReplyText: note}, nil
 	case "out_of_scope":
 		return Draft{Kind: "out_of_scope", ReplyText: "这条不是一笔收支。当前支持：人民币收支记账、月度查询、撤销。"}, nil
+	case "query":
+		// 模型裁决的统计查询：month 由模型从语义理解（上月/X月/今年几月），
+		// 空串 = 当前月；本地只校验格式，不猜。
+		month := res.Month
+		if month != "" {
+			if len(month) != 7 || month[4] != '-' {
+				return Draft{Kind: "clarify", Clarify: "月份没认出来，请用「本月/上月/12月」这类说法。", ReplyText: "月份没认出来，请补一句月份。"}, nil
+			}
+		}
+		d := Draft{Kind: "query", Month: month}
+		if p.Ledger != nil {
+			stats, err := p.Ledger.MonthStats(month)
+			if err != nil {
+				return Draft{}, err
+			}
+			d.StatsReply = formatStatsReply(stats)
+			d.ReplyText = d.StatsReply
+		}
+		return d, nil
+	case "reply":
+		// 模型裁决的草稿金额补充：首版提示在网页补全（草稿补全走网页）
+		return Draft{Kind: "reply", DraftNo: res.DraftNo}, nil
 	}
 
 	// intent=record：复核每条 amount_evidence；time_expression 由本地换算（不信任模型日期）

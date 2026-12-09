@@ -7,37 +7,35 @@ import (
 	"strings"
 )
 
-// Intent 是 L1 本地意图层的识别结果。
+// Intent 是本地意图识别的结果。
+//
+// 编排（2026-12-09 二次修订）：L1 只保留零歧义的硬指令（撤销/绑定）——那是命令
+// 而非语义，进模型反而有误判风险。查询与纯金额补充的「说法千差万别」，本地正则
+// 不可靠（如「12月花了多少」带数字会被误判为记账），一律交 L3 模型裁决；
+// 本地启发式（matchReplyIntent/isQueryMonth）只作模型未配置/调用失败时的兜底。
 type IntentKind string
 
 const (
-	IntentQuery   IntentKind = "query"   // 本月花了多少
-	IntentVoid    IntentKind = "void"    // 撤销 #128
-	IntentBind    IntentKind = "bind"    // 绑定 123456
-	IntentReply   IntentKind = "reply"   // 草稿回复：纯金额 / #D12 32
-	IntentUnknown IntentKind = "unknown" // 交给 L2/L3
+	IntentVoid IntentKind = "void"  // 撤销 #128
+	IntentBind IntentKind = "bind"  // 绑定 123456
+	IntentUnknown IntentKind = "unknown" // 交给 L3/L2
 )
 
 type Intent struct {
 	Kind    IntentKind
-	Month   string // query: 'YYYY-MM'（空 = 当前月）
 	Seq     int64  // void: #编号
-	DraftNo int64  // reply: 草稿编号（0 = 未指定）
-	Amount  string // reply: 金额原文
+	Amount  string // bind: 6位绑定码
 	Text    string
 }
 
 var (
-	reQueryMonth = regexp.MustCompile(`(今年|去年)?(\d{1,2})月`)
-	reVoid       = regexp.MustCompile(`^撤销\s*#?(\d+)`)
-	reVoidAlt    = regexp.MustCompile(`^删掉\s*#?(\d+)|^取消\s*#?(\d+)`)
-	reBind       = regexp.MustCompile(`^绑定\s*([0-9]{6})\s*$`)
-	reDraftWith  = regexp.MustCompile(`^#D(\d+)\s+([0-9零一二两三四五六七八九十百千万元角毛块分.,\s]+)$`)
-	rePureAmount = regexp.MustCompile(`^([0-9]+(?:\.[0-9]+)?)(?:元|块)?$`)
+	reVoid    = regexp.MustCompile(`^撤销\s*#?(\d+)`)
+	reVoidAlt = regexp.MustCompile(`^删掉\s*#?(\d+)|^取消\s*#?(\d+)`)
+	reBind    = regexp.MustCompile(`^绑定\s*([0-9]{6})\s*$`)
 )
 
-// MatchIntent 做 L1 确定性意图识别。命中即返回，不命中返回 IntentUnknown。
-func MatchIntent(text string, nowText string) Intent {
+// MatchIntent 做 L1 硬指令识别。命中即返回，不命中返回 IntentUnknown（走 L3/L2）。
+func MatchIntent(text string) Intent {
 	s := strings.TrimSpace(text)
 
 	if m := reBind.FindStringSubmatch(s); m != nil {
@@ -55,37 +53,56 @@ func MatchIntent(text string, nowText string) Intent {
 		seq, _ := strconv.ParseInt(num, 10, 64)
 		return Intent{Kind: IntentVoid, Seq: seq, Text: s}
 	}
-	if m := reDraftWith.FindStringSubmatch(s); m != nil {
-		no, _ := strconv.ParseInt(m[1], 10, 64)
-		return Intent{Kind: IntentReply, DraftNo: no, Amount: strings.TrimSpace(m[2]), Text: s}
-	}
-	if m := rePureAmount.FindStringSubmatch(s); m != nil {
-		return Intent{Kind: IntentReply, Amount: m[1], Text: s}
-	}
-
-	// 查询：本月/上月/X月 花了多少/收入/支出/结余
-	if isQueryText(s) {
-		month := ""
-		if strings.Contains(s, "上月") || strings.Contains(s, "上个月") {
-			month = nowText[:7]
-			// nowText 是 'YYYY-MM-DD'；回退一月
-			y, _ := strconv.Atoi(month[:4])
-			mm, _ := strconv.Atoi(month[5:7])
-			mm--
-			if mm == 0 {
-				mm = 12
-				y--
-			}
-			month = fmt.Sprintf("%04d-%02d", y, mm)
-		} else if m := reQueryMonth.FindStringSubmatch(s); m != nil && m[1] == "" && m[2] != "" {
-			mm, _ := strconv.Atoi(m[2])
-			if mm >= 1 && mm <= 12 {
-				month = fmt.Sprintf("%04d-%02d", currentYear(nowText), mm)
-			}
-		}
-		return Intent{Kind: IntentQuery, Month: month, Text: s}
-	}
 	return Intent{Kind: IntentUnknown, Text: s}
+}
+
+// ---------- 以下为本地兜底启发式（仅模型不可用时使用） ----------
+
+var (
+	reReplyDraftWith = regexp.MustCompile(`^#D(\d+)\s+([0-9零一二两三四五六七八九十百千万元角毛块分.,\s]+)$`)
+	reReplyPureAmt   = regexp.MustCompile(`^([0-9]+(?:\.[0-9]+)?)(?:元|块)?$`)
+)
+
+// matchReplyIntent 本地兜底：识别纯金额/草稿编号回复（模型不可用时）。
+// 返回 draftNo（0=未指定）与金额原文；非该形态返回 ok=false。
+func matchReplyIntent(text string) (draftNo int64, amount string, ok bool) {
+	s := strings.TrimSpace(text)
+	if m := reReplyDraftWith.FindStringSubmatch(s); m != nil {
+		no, _ := strconv.ParseInt(m[1], 10, 64)
+		return no, strings.TrimSpace(m[2]), true
+	}
+	if m := reReplyPureAmt.FindStringSubmatch(s); m != nil {
+		return 0, m[1], true
+	}
+	return 0, "", false
+}
+
+var reQueryMonth = regexp.MustCompile(`(今年|去年)?(\d{1,2})月`)
+
+// isQueryMonth 本地兜底：判断查询消息指向的月份（模型不可用时）。
+// 支持「上月/上个月」「X月」「今年X月」；空串 = 当前月。不是查询返回 ok=false。
+func isQueryMonth(s, nowText string) (month string, ok bool) {
+	if !isQueryText(s) {
+		return "", false
+	}
+	if strings.Contains(s, "上月") || strings.Contains(s, "上个月") {
+		// nowText 是 'YYYY-MM-DD'；回退一月
+		y, _ := strconv.Atoi(nowText[:4])
+		mm, _ := strconv.Atoi(nowText[5:7])
+		mm--
+		if mm == 0 {
+			mm = 12
+			y--
+		}
+		return fmt.Sprintf("%04d-%02d", y, mm), true
+	}
+	if m := reQueryMonth.FindStringSubmatch(s); m != nil && m[1] == "" && m[2] != "" {
+		mm, _ := strconv.Atoi(m[2])
+		if mm >= 1 && mm <= 12 {
+			return fmt.Sprintf("%04d-%02d", currentYear(nowText), mm), true
+		}
+	}
+	return "", true // 是查询但没指明月份 → 当前月
 }
 
 func isQueryText(s string) bool {

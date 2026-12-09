@@ -124,33 +124,48 @@ func TestMatchIntent(t *testing.T) {
 		in   string
 		kind IntentKind
 		seq  int64
-		no   int64
-		amt  string
 	}{
-		{"本月花了多少", IntentQuery, 0, 0, ""},
-		{"这个月支出怎么样", IntentQuery, 0, 0, ""},
-		{"撤销 #128", IntentVoid, 128, 0, ""},
-		{"撤销128", IntentVoid, 128, 0, ""},
-		{"绑定 654321", IntentBind, 0, 0, "654321"},
-		{"32", IntentReply, 0, 0, "32"},
-		{"32.5", IntentReply, 0, 0, "32.5"},
-		{"32元", IntentReply, 0, 0, "32"},
-		{"#D12 32", IntentReply, 0, 12, "32"},
-		{"午饭 28.5", IntentUnknown, 0, 0, ""},
+		{"撤销 #128", IntentVoid, 128},
+		{"撤销128", IntentVoid, 128},
+		{"删掉 #12", IntentVoid, 12},
+		{"取消 #9", IntentVoid, 9},
+		{"绑定 654321", IntentBind, 0},
+		// 查询/纯金额不再走 L1 硬指令（2026-12-09 二次修订）：一律进 L3 模型
+		{"本月花了多少", IntentUnknown, 0},
+		{"32", IntentUnknown, 0},
+		{"#D12 32", IntentUnknown, 0},
+		{"午饭 28.5", IntentUnknown, 0},
 	}
 	for _, c := range cases {
-		got := MatchIntent(c.in, "2026-12-06")
+		got := MatchIntent(c.in)
 		if got.Kind != c.kind {
 			t.Errorf("%q kind = %s, want %s", c.in, got.Kind, c.kind)
 		}
 		if c.seq != 0 && got.Seq != c.seq {
 			t.Errorf("%q seq = %d, want %d", c.in, got.Seq, c.seq)
 		}
-		if c.no != 0 && got.DraftNo != c.no {
-			t.Errorf("%q draftNo = %d, want %d", c.in, got.DraftNo, c.no)
-		}
-		if c.amt != "" && got.Amount != c.amt {
-			t.Errorf("%q amount = %q, want %q", c.in, got.Amount, c.amt)
-		}
+	}
+}
+
+// 本地兜底启发式（仅模型不可用时走）：纯金额与查询月份识别保持可用。
+func TestLocalFallbackHeuristics(t *testing.T) {
+	no, amt, ok := matchReplyIntent("32")
+	if !ok || no != 0 || amt != "32" {
+		t.Fatalf("matchReplyIntent(32) = %d %q %v", no, amt, ok)
+	}
+	no, amt, ok = matchReplyIntent("#D12 32.5")
+	if !ok || no != 12 || amt != "32.5" {
+		t.Fatalf("matchReplyIntent(#D12 32.5) = %d %q %v", no, amt, ok)
+	}
+	if _, _, ok := matchReplyIntent("午饭 32"); ok {
+		t.Fatal("带事项的文本不应识别为纯金额回复")
+	}
+	month, ok := isQueryMonth("本月花了多少", "2026-12-06")
+	if !ok || month != "" {
+		t.Fatalf("isQueryMonth(本月) = %q %v", month, ok)
+	}
+	month, ok = isQueryMonth("上个月支出怎么样", "2026-12-06")
+	if !ok || month != "2026-11" {
+		t.Fatalf("isQueryMonth(上个月) = %q %v", month, ok)
 	}
 }

@@ -16,12 +16,13 @@ import (
 var anchor = time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 
 func TestPipelineLocalPaths(t *testing.T) {
-	p := &Pipeline{} // 无 Ledger、无模型：只验证本地层
+	p := &Pipeline{} // 无 Ledger、无模型：只验证本地兜底层
 
 	cases := []struct {
 		in   string
 		kind string
 	}{
+		// 模型未配置时的兜底：查询/纯金额走本地启发式
 		{"本月花了多少", "query"},
 		{"撤销 #128", "void"},
 		{"绑定 654321", "bind"},
@@ -43,6 +44,64 @@ func TestPipelineLocalPaths(t *testing.T) {
 		}
 		if d.Kind != c.kind {
 			t.Errorf("%q kind = %s, want %s (clarify=%q)", c.in, d.Kind, c.kind, d.Clarify)
+		}
+	}
+}
+
+// 模型在位时：查询与纯金额一律由模型裁决，L1 只留撤销/绑定。
+func TestPipelineModelDecidesQueryAndReply(t *testing.T) {
+	// 「12月花了多少」带数字，旧 L1 正则会误判成记账；模型裁决为 query+month
+	p := &Pipeline{
+		ClientFor: func() *llm.Client {
+			return stubModelServer(t, `{"intent":"query","month":"2026-12","items":[],"total_group":null,"clarify":null,"scope_note":null}`)
+		},
+	}
+	d, err := p.ParseMessage(context.Background(), "12月花了多少", anchor)
+	if err != nil || d.Kind != "query" || d.Month != "2026-12" {
+		t.Fatalf("kind=%s month=%q err=%v clarify=%q", d.Kind, d.Month, err, d.Clarify)
+	}
+	// 模型把「32」裁决为草稿金额补充
+	p2 := &Pipeline{ClientFor: func() *llm.Client {
+		return stubModelServer(t, `{"intent":"reply","draft_no":0,"items":[],"total_group":null,"clarify":null,"scope_note":null}`)
+	}}
+	d, err = p2.ParseMessage(context.Background(), "32", anchor)
+	if err != nil || d.Kind != "reply" {
+		t.Fatalf("reply: kind=%s err=%v", d.Kind, err)
+	}
+	// 模型把「补 #D12 的 32」裁决为带编号的草稿补充
+	p3 := &Pipeline{ClientFor: func() *llm.Client {
+		return stubModelServer(t, `{"intent":"reply","draft_no":12,"items":[],"total_group":null,"clarify":null,"scope_note":null}`)
+	}}
+	d, err = p3.ParseMessage(context.Background(), "#D12 补充 32", anchor)
+	if err != nil || d.Kind != "reply" || d.DraftNo != 12 {
+		t.Fatalf("reply draft: kind=%s no=%d err=%v", d.Kind, d.DraftNo, err)
+	}
+	// 模型给出的月份格式非法 → 澄清而非入账/报错
+	p4 := &Pipeline{ClientFor: func() *llm.Client {
+		return stubModelServer(t, `{"intent":"query","month":" December","items":[],"total_group":null,"clarify":null,"scope_note":null}`)
+	}}
+	d, err = p4.ParseMessage(context.Background(), "December的时候花了多少", anchor)
+	if err != nil || d.Kind != "clarify" {
+		t.Fatalf("bad month: kind=%s err=%v clarify=%q", d.Kind, err, d.Clarify)
+	}
+}
+
+// 模型失败时的兜底回归：查询/纯金额降级本地启发式，记账降级本地解析。
+func TestPipelineModelFailureFallback(t *testing.T) {
+	p := &Pipeline{ClientFor: func() *llm.Client {
+		return llm.NewClient(llm.Config{
+			BaseURL: "http://127.0.0.1:1", APIKey: "x", Model: "m",
+			Effort: "off", Timeout: 300 * time.Millisecond,
+		})
+	}}
+	for _, c := range []struct{ in, kind string }{
+		{"本月花了多少", "query"}, // 无 Ledger 也能出 query 裁决
+		{"32", "reply"},
+		{"午饭 28.5", "record"},
+	} {
+		d, err := p.ParseMessage(context.Background(), c.in, anchor)
+		if err != nil || d.Kind != c.kind {
+			t.Fatalf("%q: kind=%s err=%v (clarify=%q)", c.in, d.Kind, err, d.Clarify)
 		}
 	}
 }
