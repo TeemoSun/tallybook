@@ -14,7 +14,7 @@ var (
 	reFullDate   = regexp.MustCompile(`(20\d{2})年(\d{1,2})月(\d{1,2})[号日]?`)
 	reMonthDay   = regexp.MustCompile(`(\d{1,2})月(\d{1,2})[号日]`)
 	reDayOfMonth = regexp.MustCompile(`(?:^|[^\d月号日])(\d{1,2})[号日]`)
-	reRelDay     = regexp.MustCompile(`大前天|前天|昨天|昨日|前日|今天|今日|当天`)
+	reRelDay     = regexp.MustCompile(`大前天|前天|昨天|昨日|前日|今天|今日|当天|刚刚|刚才|刚|刚刚刚`)
 	reWeekday    = regexp.MustCompile(`(上上周|上周|本周|这周|下周)([一二三四五六日天])|(星期|礼拜|周)([一二三四五六日天])`)
 	reTimeOfDay  = regexp.MustCompile(`(早上|上午|中午|下午|晚上|夜里|半夜)?(\d{1,2})[点时](半|(\d{1,2})分?)?`)
 	reClockTime  = regexp.MustCompile(`(\d{1,2}):(\d{2})`)
@@ -52,7 +52,7 @@ func FindDate(text string, now time.Time) (DateHit, bool) {
 	}
 	if m := reRelDay.FindStringSubmatchIndex(text); m != nil {
 		word := text[m[0]:m[1]]
-		offset := map[string]int{"大前天": -3, "前天": -2, "昨天": -1, "昨日": -1, "前日": -1, "今天": 0, "今日": 0, "当天": 0}[word]
+		offset := map[string]int{"大前天": -3, "前天": -2, "昨天": -1, "昨日": -1, "前日": -1, "今天": 0, "今日": 0, "当天": 0, "刚刚": 0, "刚才": 0, "刚": 0, "刚刚刚": 0}[word]
 		return DateHit{today.AddDate(0, 0, offset).Format("2006-01-02"), m[0], m[1]}, true
 	}
 	if m := reWeekday.FindStringSubmatchIndex(text); m != nil {

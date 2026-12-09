@@ -18,8 +18,9 @@ var cnDigitMap = map[rune]int{
 }
 
 var (
-	// 纯阿拉伯数字金额：28.5 / 1,299.99 / 329元 / 28块（末尾单位可选）
-	reArabicAmount = regexp.MustCompile(`^([0-9][0-9,]*)(?:\.([0-9]+))?(?:元|块|圆)?$`)
+	// 纯阿拉伯数字金额：28.5 / 1,299.99 / 329元 / 28块 / 3块钱（末尾单位可选，
+	// 「钱」为口语后缀，可单独收尾或跟在元/块/圆后）
+	reArabicAmount = regexp.MustCompile(`^([0-9][0-9,]*)(?:\.([0-9]+))?((?:元|块|圆))?钱?$`)
 )
 
 // AmountError 表示金额无法解析或超出限制。
@@ -144,6 +145,14 @@ func parseChineseAmount(s string) (int64, bool) {
 			yuan += cur + pending
 			cur, pending = 0, 0
 			yuanSeen = true
+		case '钱':
+			// 口语后缀「块钱/元钱」：钱本身无数值语义。允许出现在 元/块/圆
+			// 之后（3块钱）或单独收尾（三十钱罕见但容忍）；前面累计值进元。
+			if !yuanSeen {
+				yuan += cur + pending
+				cur, pending = 0, 0
+				yuanSeen = true
+			}
 		case '角', '毛':
 			base := cur + pending
 			if base > 9 {

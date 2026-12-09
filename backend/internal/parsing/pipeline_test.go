@@ -2,6 +2,10 @@ package parsing
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -101,6 +105,90 @@ func TestRecordReplyText(t *testing.T) {
 	}, nil)
 	if !contains(got, "28.50") || !contains(got, "午饭") {
 		t.Fatalf("reply = %q", got)
+	}
+}
+
+// stubModelServer 起一个 chat/completions 桩，固定返回 content JSON。
+func stubModelServer(t *testing.T, content string) *llm.Client {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{"message": map[string]any{"content": content}}},
+		})
+	}))
+	t.Cleanup(srv.Close)
+	return llm.NewClient(llm.Config{
+		BaseURL: srv.URL, APIKey: "sk-test", Model: "test",
+		Effort: "off", Timeout: 3 * time.Second,
+	})
+}
+
+// 编排翻转回归：模型已配置时，记账消息一律先过模型（即使本地正则也能解析），
+// 模型裁决是终审；本地正则只做模型未配置/调用失败的兜底。
+func TestPipelineModelFirst(t *testing.T) {
+	// 模型给出与正则不同的备注/分类 → 以模型为准
+	p := &Pipeline{ClientFor: func() *llm.Client {
+		return stubModelServer(t, `{"intent":"record","items":[{"amount_evidence":"10块","direction_hint":"expense","category_hint":"餐饮","payment_hint":"","time_expression":"","note":"早饭"}],"total_group":null,"clarify":null,"scope_note":null}`)
+	}}
+	d, err := p.ParseMessage(context.Background(), "我刚刚吃早饭花了10块钱，吃的是包子、油条，还有一杯豆浆", anchor)
+	if err != nil {
+		t.Fatalf("err: %v", err)
+	}
+	if d.Kind != "record" || len(d.Entries) != 1 {
+		t.Fatalf("kind=%s entries=%d clarify=%q", d.Kind, len(d.Entries), d.Clarify)
+	}
+	if d.Entries[0].Note != "早饭" {
+		t.Errorf("note = %q, want 模型裁决的「早饭」而非正则残渣", d.Entries[0].Note)
+	}
+}
+
+func TestPipelineModelFallbackToLocal(t *testing.T) {
+	// 模型连接失败 → 降级 L2 本地解析，仍能入账（不白等）
+	p := &Pipeline{ClientFor: func() *llm.Client {
+		return llm.NewClient(llm.Config{
+			BaseURL: "http://127.0.0.1:1", APIKey: "x", Model: "m",
+			Effort: "off", Timeout: 300 * time.Millisecond,
+		})
+	}}
+	d, err := p.ParseMessage(context.Background(), "午饭 28.5", anchor)
+	if err != nil {
+		t.Fatalf("err: %v", err)
+	}
+	if d.Kind != "record" || d.Entries[0].AmountCents != 2850 {
+		t.Fatalf("fallback: kind=%s entries=%+v", d.Kind, d.Entries)
+	}
+	if d.ModelErr {
+		t.Error("成功兜底时不应带 ModelErr 标记")
+	}
+}
+
+func TestPipelineCanonicalCategory(t *testing.T) {
+	// 模型自由发挥的分类词收敛到标准分类；完全对不上 → 空（待分类）
+	cases := map[string]string{
+		"餐饮":    "餐饮",
+		"通讯费":   "通讯",
+		"餐饮-夜宵": "餐饮",
+		"交通":    "交通",
+		" Crypto": "",
+		"宠物":    "",
+	}
+	for in, want := range cases {
+		if got := canonicalCategory(in); got != want {
+			t.Errorf("canonicalCategory(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestPipelineClampNote(t *testing.T) {
+	if got := clampNote(`  "早饭·的是包子"  `); got != "早饭·的是包子" {
+		t.Errorf("clampNote quotes = %q", got)
+	}
+	long := strings.Repeat("长", 20)
+	if got := clampNote(long); len([]rune(got)) != 16 {
+		t.Errorf("clampNote len = %d, want 16", len([]rune(got)))
+	}
+	if got := clampNote("  "); got != "" {
+		t.Errorf("clampNote blank = %q", got)
 	}
 }
 

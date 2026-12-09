@@ -55,7 +55,7 @@ make migrate-new NAME=x # 新建迁移文件模板
 
 1. **单写连接**：`db.Open` 设 `SetMaxOpenConns(1)` 是正确性承重墙——seq/draft_no 用事务内 `MAX+1` 分配依赖它串行化；**任何事务持有期间不得再对同一 `*sql.DB` 发起查询**（会永久死锁，`inbox` 的 void 分支曾有此 bug，回归测试 `TestWorkerVoidNoDeadlock` 看门）。要读并发就开独立只读 DSN，绝不调大这个数。
 2. **事务边界**（计划 §5）：入站事件先 `INSERT OR IGNORE` 幂等落库（事务A）→ worker 认领带 `AND status='received'` 守卫（事务B）→ 流水+事件done+回执入队**单短事务**原子提交（事务C）→ 模型调用与微信发送一律在事务外。事务C 内任何失败必须 Rollback + `retryOrFail`，吞错=回执永久丢失。
-3. **零误写**：模型（L3）只提供 `amount_evidence` 原文子串，后端必须复核"是原文子串且本地可解析"才入账；金额/方向/日期本地锚定，模型失败整批转待确认（clarify），绝不猜。放宽 L3 触发面时保留"逐条证据复核失败→整批不写"。
+3. **零误写**：模型（L3）只提供 `amount_evidence` 原文子串，后端必须复核"是原文子串且本地可解析"才入账（整串不可解析时允许在证据片段内提取金额 token 再解析，token 仍是原文子串）；金额/方向/日期本地锚定，模型调用失败降级 L2 本地解析，本地也无法解析才转待确认（clarify），绝不猜。
 4. **secret 语义**：settings 的 secret 键 GET 打码（`***`+末4位）、PUT 空串=保持不变、`"-"`=显式清除（仅 Clearable 键）。新增配置键一律进 `settings.Specs`，别开旁门。
 5. **金额一律 int64 分**；时间戳 UTC RFC3339 存储、业务日期 `2006-01-02`（Asia/Shanghai）。
 6. **认证边界在反代**：应用自身无登录；webapi 的 CSRF 守卫（`Sec-Fetch-Site`）对所有写方法生效，新增路由自动被覆盖，不要绕过。
@@ -88,4 +88,4 @@ make migrate-new NAME=x # 新建迁移文件模板
 - 草稿补全、failed 重放、保留期清理、CSRF、热重建连接器等均已实现；QQ 残留已清。
 - CI/CD：`.github/workflows/docker-publish.yml` 在 push main / 打 tag 时跑 vet+test+前端构建 → amd64 冒烟（含 CSRF 403 断言、UID 1000 数据卷写）→ 发布多架构镜像到 `ghcr.io/teemosun/tallybook`（latest/日期/semver/sha 标签）。镜像构建细节见根 `Dockerfile`（pnpm → CGO=0 静态编译 → distroless nonroot）。
 - 部署：`deploy/compose.yaml`（数据卷 ./data 须在 部署主机 快照覆盖范围；端口只绑回环/内网，认证交给 反向代理）。M4 剩余事项=在 部署主机 上拉镜像起 compose + 反向代理 路由配置。
-- `parsing` 的 L3 触发面是刻意收窄的（本地能解的不过模型）；放宽时同步更新计划 §6.1 与测试用例集。
+- `parsing` 编排（2026-12-09 修订）：**配置了模型时所有记账消息一律先过 L3，模型裁决是终审**；L2 本地解析只是模型未配置/调用失败时的兜底；L1 确定性指令（撤销/查询/绑定/草稿回复）始终本地直判。改编排或提示词时同步更新计划 §6.1 与 `realmodel_test.go` 用例集（跑法：`TALLY_BASE_URL/TALLY_API_KEY` 环境变量下 `go test -run TestRealModelRegression`）。

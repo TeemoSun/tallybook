@@ -57,7 +57,7 @@ var (
 func SystemPrompt(nowText string) string {
 	return "你是记账解析器。把用户消息解析为 JSON，只输出 JSON 本身，禁止 markdown 围栏或解释。结构：\n" +
 		`{"intent":"record|plan|refund_or_transfer|out_of_scope",` +
-		`"items":[{"amount_evidence":"原文金额子串","direction_hint":"expense|income|unknown","category_hint":"简短中文分类或空","payment_hint":"支付宝|微信|现金等或空","time_expression":"时间原词或空","note":"事项简称"}],` +
+		`"items":[{"amount_evidence":"原文金额子串","direction_hint":"expense|income|unknown","category_hint":"标准分类名或空","payment_hint":"支付宝|微信|现金等或空","time_expression":"时间原词或空","note":"事项简称"}],` +
 		`"total_group":{"evidence":"合计原词","item_notes":["分项名"]}或null,` +
 		`"clarify":"歧义时要问的问题，无歧义为null",` +
 		`"scope_note":"转账/还款/退款等超范围提示，无则为null"}` + "\n" +
@@ -67,7 +67,13 @@ func SystemPrompt(nowText string) string {
 		"3. 金额歧义（如「两瓶水3元」可能是总价也可能单价）时 items 置空数组，在 clarify 提问。\n" +
 		"4. 未来计划/预算 → intent=plan；转账/还款/退款 → intent=refund_or_transfer 并在 scope_note 说明；与记账无关 → intent=out_of_scope。\n" +
 		"5. 缺金额时 items 置空数组并在 clarify 询问金额。\n" +
-		"6. 当前时间：" + nowText + "（Asia/Shanghai）。相对时间（昨天/上周三等）填原词到 time_expression，由系统换算。"
+		"6. 当前时间：" + nowText + "（Asia/Shanghai）。相对时间（昨天/上周三等）填原词到 time_expression，由系统换算。\n" +
+		"7. note 是给人看的事项简称：抓住核心物品/商家（如「早饭」「夜宵·七星天」「可乐」），" +
+		"必须剥掉「我/刚刚/吃了/花了/买了个/你记一下」这类填充词、动词框架和指令短语；" +
+		"不要照抄整句，最长 16 个字。\n" +
+		"8. category_hint 只能从这些标准分类里选（按消息语义就近选择，选不出填空串）：\n" +
+		"   支出：餐饮、交通、购物、居住、娱乐、医疗、日用、通讯、其他；收入：工资、其他。\n" +
+		"   例：话费/流量→通讯；早饭/夜宵/奶茶→餐饮；打车/加油→交通；房租/水电→居住。"
 }
 
 type chatRequest struct {

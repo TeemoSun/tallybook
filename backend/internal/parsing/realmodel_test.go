@@ -1,0 +1,85 @@
+package parsing
+
+import (
+	"context"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/TeemoSun/tallybook/backend/internal/parsing/llm"
+)
+
+// TestRealModelRegression 真模型回归（AGENTS.md 约定：解析用例改动时跑一遍）。
+// 需 TALLY_BASE_URL/TALLY_API_KEY 环境变量；未配置时跳过，CI 不受影响。
+// 密钥来自环境变量，不落盘。
+func TestRealModelRegression(t *testing.T) {
+	base := os.Getenv("TALLY_BASE_URL")
+	key := os.Getenv("TALLY_API_KEY")
+	if base == "" || key == "" {
+		t.Skip("未配置 TALLY_BASE_URL/TALLY_API_KEY，跳过真模型回归")
+	}
+	model := os.Getenv("TALLY_MODEL")
+	if model == "" {
+		model = "glm-5.3-flash"
+	}
+	p := &Pipeline{ClientFor: func() *llm.Client {
+		return llm.NewClient(llm.Config{
+			BaseURL: base, APIKey: key, Model: model,
+			Effort: "low", Timeout: 30 * time.Second,
+		})
+	}}
+	cases := []struct {
+		in      string
+		kind    string
+		wantCat string
+		noteHas string // note 必含
+		noteNot string // note 残渣检测：必不含
+	}{
+		// 真实用户消息（2026-12-09 截图，曾是正则残渣重灾区）
+		{"我刚刚吃早饭花了10块钱，吃的是包子、油条，还有一杯豆浆", "record", "餐饮", "早饭", "的是"},
+		{"我刚刚吃了顿夜宵，叫七星天，是螃蟹，花了三百块，你记一下", "record", "餐饮", "夜宵", "刚刚"},
+		{"话费花了40", "record", "通讯", "话费", "花了"},
+		{"刚刚买可乐花了3块钱", "record", "购物", "可乐", "刚刚"},
+		// 标准用例集（计划 §6.3 子集：涉及裁决/分类/备注的）
+		{"午饭 28.5", "record", "餐饮", "午饭", ""},
+		{"昨天买了双鞋 329", "record", "购物", "", ""},
+		{"收到工资 6500", "record", "工资", "", ""},
+		{"咖啡 18，打车 22", "record", "", "", ""},
+		{"午饭加咖啡一共 35", "record", "", "", ""},
+		{"午饭三十四块五毛", "record", "", "", ""},
+		{"12月3号打车 20", "record", "交通", "", ""},
+		{"买了两瓶水，3元", "clarify", "", "", ""},
+		{"中午吃了饭", "clarify", "", "", ""},
+		{"明天打算买键盘，预算 299", "plan", "", "", ""},
+		{"昨天那单退款 39", "refund_or_transfer", "", "", ""},
+		{"转给张三 500", "refund_or_transfer", "", "", ""},
+		{"今天天气怎么样", "out_of_scope", "", "", ""},
+	}
+	for _, c := range cases {
+		d, err := p.ParseMessage(context.Background(), c.in, time.Now())
+		if err != nil {
+			t.Errorf("%q: err=%v", c.in, err)
+			continue
+		}
+		if d.Kind != c.kind {
+			t.Errorf("%q: kind=%s want=%s (clarify=%q modelErr=%v)", c.in, d.Kind, c.kind, d.Clarify, d.ModelErr)
+			continue
+		}
+		if c.kind != "record" {
+			continue
+		}
+		e := d.Entries[0]
+		if c.wantCat != "" && e.CategoryHint != c.wantCat {
+			t.Errorf("%q: cat=%q want=%q", c.in, e.CategoryHint, c.wantCat)
+		}
+		if c.noteHas != "" && !contains(e.Note, c.noteHas) {
+			t.Errorf("%q: note=%q 缺 %q", c.in, e.Note, c.noteHas)
+		}
+		if c.noteNot != "" && contains(e.Note, c.noteNot) {
+			t.Errorf("%q: note=%q 含残渣 %q", c.in, e.Note, c.noteNot)
+		}
+		if e.AmountCents <= 0 {
+			t.Errorf("%q: cents=%d", c.in, e.AmountCents)
+		}
+	}
+}

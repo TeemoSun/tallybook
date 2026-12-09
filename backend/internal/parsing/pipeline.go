@@ -44,7 +44,12 @@ type Pipeline struct {
 	ClientFor func() *llm.Client
 }
 
-// ParseMessage 是唯一入口。modelOK=false 时（未配置模型）只走本地层。
+// ParseMessage 是唯一入口。
+// 编排（2026-12-09 修订）：配置了模型时，所有记账消息一律先过 L3——备注/分类
+// 的语义质量由模型负责，正则剥词不可靠；L2 本地解析降级为模型未配置或调用
+// 失败时的兜底。L1 确定性指令（撤销/查询/绑定/草稿回复）仍本地直判：那是指
+// 令而非记账内容，进模型反而有误判风险。金额证据复核（原文子串+本地重解析）
+// 与零误写不变。
 func (p *Pipeline) ParseMessage(ctx context.Context, text string, now time.Time) (Draft, error) {
 	nt := nowText(now)
 
@@ -70,47 +75,41 @@ func (p *Pipeline) ParseMessage(ctx context.Context, text string, now time.Time)
 		return Draft{Kind: "reply", DraftNo: it.DraftNo, Amount: it.Amount}, nil
 	}
 
-	// L2：本地记账解析
+	// L3 优先：模型已配置则一律先过模型，其真实裁决（record/clarify/plan/…）
+	// 即为终审；仅调用失败（ModelErr）时降级 L2 本地兜底。
+	if p.ClientFor != nil && p.ClientFor() != nil {
+		d, err := p.viaModel(ctx, text, nt)
+		if err == nil && !d.ModelErr {
+			return d, nil
+		}
+		// 模型调用失败：继续走 L2，能用本地解析出结果就给结果，
+		// 否则才转待确认/澄清。
+	}
+
+	// L2：本地解析兜底（模型未配置或调用失败）
 	exp := ParseExpense(text, nt)
 	if exp.IsPlan {
 		return Draft{Kind: "plan", ReplyText: "这是计划/预算，当前没有入账。实际购买后再发我一次。"}, nil
 	}
 	if exp.OutOfScope != "" {
-		// D17：混写消息（「转了500给妈妈，还买了个杯子30」）可能含真实记账条目，
-		// 让 L3 复核拆分；模型不可用或拆不出时维持范围提示。
-		return p.viaModelIfUseful(ctx, text, nt, Draft{
+		// 模型已试过（或未配置）：维持范围提示。D17 混写拆分交由模型复核的
+		// 路径在上面已经走过，到这里不再重复调用。
+		return Draft{
 			Kind:      "refund_or_transfer",
 			ReplyText: "转账/还款/退款暂不计入收支，请在网页端核对原交易处理。",
-		})
+		}, nil
 	}
 	if exp.Clarify != "" {
-		// L3 复核：模型可能从本地正则看不到的结构里拆出条目（如多笔混写）
-		return p.viaModelIfUseful(ctx, text, nt, Draft{Kind: "clarify", Clarify: exp.Clarify, ReplyText: exp.Clarify})
+		return Draft{Kind: "clarify", Clarify: exp.Clarify, ReplyText: exp.Clarify}, nil
 	}
 
 	// L2 命中：复核金额证据（L2 的 evidence 本来就是原文子串，这里主要校验解析一致性）
 	if ok := p.verifyEntries(exp.Entries, text); !ok {
-		// 本地证据不一致：交给 L3 或澄清
-		return p.viaModel(ctx, text, nt)
+		// 本地证据不一致且模型不可用：宁可不写也不错写
+		clarify := "这条我没把握，先记到待确认。你可以在网页补全，或换个说法再发一次。"
+		return Draft{Kind: "clarify", Clarify: clarify, ReplyText: clarify}, nil
 	}
 	return Draft{Kind: "record", Entries: exp.Entries, TotalOf: exp.TotalOf, ReplyText: recordReplyText(exp.Entries, exp.TotalOf)}, nil
-}
-
-// viaModelIfUseful 缺金额时的 L3 复核路径：模型可能拆出本地正则看不到的结构。
-// 模型不可用或仍失败时退回 L2 的澄清话术。
-func (p *Pipeline) viaModelIfUseful(ctx context.Context, text, nt string, fallback Draft) (Draft, error) {
-	if p.ClientFor == nil || p.ClientFor() == nil {
-		return fallback, nil
-	}
-	d, err := p.viaModel(ctx, text, nt)
-	if err != nil || d.ModelErr {
-		return fallback, nil
-	}
-	// L3 也给不出可入账结果时保留本地澄清话术
-	if d.Kind != "record" {
-		return fallback, nil
-	}
-	return d, nil
 }
 
 // viaModel 走 L3 模型解析并复核。模型不可用时返回可操作错误。
@@ -158,8 +157,8 @@ func (p *Pipeline) viaModel(ctx context.Context, text, nt string) (Draft, error)
 		}
 		entries = append(entries, Entry{
 			AmountCents: cents, Direction: normalizeDirection(item.DirectionHint, text),
-			CategoryHint: item.CategoryHint, PaymentHint: item.PaymentHint,
-			Note: item.Note, Date: dateStr,
+			CategoryHint: canonicalCategory(item.CategoryHint), PaymentHint: item.PaymentHint,
+			Note: clampNote(item.Note), Date: dateStr,
 		})
 	}
 	if len(entries) == 0 && res.TotalGroup != nil {
@@ -179,12 +178,26 @@ func (p *Pipeline) viaModel(ctx context.Context, text, nt string) (Draft, error)
 }
 
 // evidenceToCents 复核模型给出的金额证据：必须是原文子串且可解析为正分。
+// 证据偶尔带上下文（如「花了三百块」「10块钱左右」）时，退一步在证据片段内
+// 提取金额 token 再解析——token 仍是原文子串，零误写不变。
 func evidenceToCents(text, evidence string) (int64, error) {
 	evidence = strings.TrimSpace(evidence)
 	if evidence == "" || !strings.Contains(text, evidence) {
 		return 0, fmt.Errorf("证据 %q 不是原文子串", evidence)
 	}
-	return ParseAmountCents(evidence)
+	cents, err := ParseAmountCents(evidence)
+	if err == nil {
+		return cents, nil
+	}
+	// 整串不可解析：在证据内找金额 token（局部去歧义：块/元/角/毛/分优先，
+	// 其次 ≥2 位裸数字），多个候选取第一个可解析的。
+	tokens := extractAmounts(evidence)
+	for _, t := range tokens {
+		if c, e := ParseAmountCents(t.raw); e == nil {
+			return c, nil
+		}
+	}
+	return 0, err
 }
 
 func normalizeDirection(hint, text string) string {
@@ -195,6 +208,48 @@ func normalizeDirection(hint, text string) string {
 		return "expense"
 	}
 	return detectDirection(text)
+}
+
+// canonicalCategories 是标准分类白名单（与 db migrations 0002/0006 种子一致）。
+// 模型的 category_hint 是自由文本，不收敛的话会大量落进「待分类」，反而倒退。
+var canonicalCategories = []string{
+	// 支出（顺序即展示顺序）
+	"餐饮", "交通", "购物", "居住", "娱乐", "医疗", "日用", "通讯", "其他",
+	// 收入
+	"工资",
+}
+
+// canonicalCategory 把模型给出的分类词映射到标准分类；映射不到返回空串
+//（空串 = 入库时走待分类，不会挂错）。
+func canonicalCategory(hint string) string {
+	hint = strings.TrimSpace(hint)
+	if hint == "" {
+		return ""
+	}
+	for _, c := range canonicalCategories {
+		if hint == c {
+			return c
+		}
+	}
+	// 包含匹配兜底：模型可能给「通讯费」「餐饮-夜宵」这类变体
+	for _, c := range canonicalCategories {
+		if strings.Contains(hint, c) {
+			return c
+		}
+	}
+	return ""
+}
+
+// clampNote 钳制模型返回的备注：去首尾空白与引号，压到 16 字内（与 L2 备注
+// 上限一致）。模型空串是合法输出（备注缺失，回执用分类名兜底）。
+func clampNote(note string) string {
+	note = strings.TrimSpace(note)
+	note = strings.Trim(note, `"'“”「」『』`)
+	r := []rune(note)
+	if len(r) > 16 {
+		note = string(r[:16])
+	}
+	return note
 }
 
 // verifyEntries 校验 L2 条目的证据一致性。
