@@ -265,6 +265,27 @@ func (p *Pipeline) verifyEntries(entries []Entry, text string) bool {
 	return true
 }
 
+// EscapeMD 转义微信 Markdown 特殊字符，防止用户备注里的 * _ # 等被微信客户端
+// 当作格式标记吞掉或变斜体（真机实测：3*4*5 不转义会渲染成斜体 345）。
+// 反斜杠转义微信支持：转义后按字面显示。'\\' 必须先转义避免二次转义。
+// 导出供 inbox 回执共用。
+func EscapeMD(s string) string {
+	r := strings.NewReplacer(
+		`\`, `\\`,
+		`*`, `\*`,
+		`_`, `\_`,
+		`#`, `\#`,
+		"`", "\\`",
+		`[`, `\[`,
+		`]`, `\]`,
+		`~`, `\~`,
+		`>`, `\>`,
+	)
+	return r.Replace(s)
+}
+
+// recordReplyText 生成回执（方案C，微信 Markdown 渲染）：加粗标题 + 列表项，
+// 金额加粗；备注等用户原文经 EscapeMD 转义后回显。
 func recordReplyText(entries []Entry, totalOf []string) string {
 	var b strings.Builder
 	if len(entries) == 1 {
@@ -273,28 +294,26 @@ func recordReplyText(entries []Entry, totalOf []string) string {
 		if e.Direction == "income" {
 			dir = "收入"
 		}
-		fmt.Fprintf(&b, "已记%s %s 元", dir, centsText(e.AmountCents))
+		fmt.Fprintf(&b, "**已记%s %s 元**", dir, centsText(e.AmountCents))
 		if e.Note != "" {
-			fmt.Fprintf(&b, "（%s）", e.Note)
+			fmt.Fprintf(&b, "（%s）", EscapeMD(e.Note))
 		}
 	} else {
-		fmt.Fprintf(&b, "已记 %d 笔：", len(entries))
-		for i, e := range entries {
-			if i > 0 {
-				b.WriteString("，")
-			}
-			fmt.Fprintf(&b, "%s %s 元", e.Note, centsText(e.AmountCents))
+		fmt.Fprintf(&b, "**已记 %d 笔**", len(entries))
+		for _, e := range entries {
+			fmt.Fprintf(&b, "\n- %s **%s 元**", EscapeMD(e.Note), centsText(e.AmountCents))
 		}
 	}
 	if len(totalOf) > 0 {
-		fmt.Fprintf(&b, "（含 %s）", strings.Join(totalOf, "+"))
+		fmt.Fprintf(&b, "\n（含 %s）", EscapeMD(strings.Join(totalOf, "+")))
 	}
-	b.WriteString("。撤销可在网页端操作或回复「撤销 #编号」。")
+	b.WriteString("\n撤销可在网页端操作或回复「撤销 #编号」。")
 	return b.String()
 }
 
+// formatStatsReply 生成月度结报（方案D，微信 Markdown 表格渲染）。
 func formatStatsReply(stats *ledger.MonthStats) string {
-	return fmt.Sprintf("%s 月结：收入 %s 元，支出 %s 元，结余 %s 元。（统计日期 %s）",
+	return fmt.Sprintf("**%s 月结**\n\n| 收入 | 支出 | 结余 |\n|---|---|---|\n| %s | %s | %s |\n\n_统计日期 %s_",
 		stats.Month, centsText(stats.IncomeCents), centsText(stats.ExpenseCents), centsText(stats.BalanceCents),
 		tz.TodayString())
 }

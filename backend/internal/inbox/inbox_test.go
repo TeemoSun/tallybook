@@ -146,6 +146,23 @@ func TestWorkerVoidUnknownSeq(t *testing.T) {
 	}
 }
 
+// 回执改微信 Markdown（方案C）后的回归：编号行加粗 + 列表项 + 金额加粗；
+// 用户原文（备注）必须经 EscapeMD，* 不许裸奔（真机实测会被渲染成斜体吞字）。
+func TestRecordReplyMarkdownFormat(t *testing.T) {
+	h := newHarness(t)
+	h.ingestAndWait(t, "买a*b_线 28.5")
+	h.drainReplies()
+	if len(h.replies) != 1 {
+		t.Fatalf("replies = %v", h.replies)
+	}
+	r := h.replies[0]
+	for _, want := range []string{"**已记账 #1**", "- ", "**28.50 元**", `a\*b\_线`} {
+		if !strings.Contains(r, want) {
+			t.Fatalf("回执缺 %q: %q", want, r)
+		}
+	}
+}
+
 func TestIngestIdempotent(t *testing.T) {
 	h := newHarness(t)
 	in := Inbound{Channel: "wechat", BotID: "b", ConversationID: "c",

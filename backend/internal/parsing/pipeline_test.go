@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TeemoSun/tallybook/backend/internal/ledger"
 	"github.com/TeemoSun/tallybook/backend/internal/parsing/llm"
 )
 
@@ -105,6 +106,51 @@ func TestRecordReplyText(t *testing.T) {
 	}, nil)
 	if !contains(got, "28.50") || !contains(got, "午饭") {
 		t.Fatalf("reply = %q", got)
+	}
+	// 方案C：加粗标题
+	if !contains(got, "**已记支出 28.50 元**") {
+		t.Fatalf("缺加粗标题: %q", got)
+	}
+}
+
+// 微信 Markdown 渲染（真机实测 2026-12-09）：
+// - 3*4*5 不转义会被渲染成斜体 345（星号被吞）
+// - 反斜杠转义受支持，转义后按字面显示
+// 回执回显用户原文必须经 EscapeMD，此为回归看门。
+func TestEscapeMD(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"3*4*5", `3\*4\*5`},
+		{"a_b_c", `a\_b\_c`},
+		{"输出#12", `输出\#12`},
+		{"普通备注", "普通备注"},
+		{`a\b`, `a\\b`},
+	}
+	for _, c := range cases {
+		if got := EscapeMD(c.in); got != c.want {
+			t.Errorf("EscapeMD(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+// 多笔回执走列表渲染，备注逐项转义。
+func TestRecordReplyTextMultiEscape(t *testing.T) {
+	got := recordReplyText([]Entry{
+		{AmountCents: 1500, Direction: "expense", Note: "买a*b"},
+		{AmountCents: 400, Direction: "expense", Note: "地铁"},
+	}, nil)
+	if !contains(got, "- 买a\\*b **15.00 元**") {
+		t.Fatalf("多笔列表/转义异常: %q", got)
+	}
+}
+
+func TestFormatStatsReplyTable(t *testing.T) {
+	got := formatStatsReply(&ledger.MonthStats{
+		Month: "2026-12", IncomeCents: 800000, ExpenseCents: 43550, BalanceCents: 756450,
+	})
+	for _, want := range []string{"**2026-12 月结**", "| 收入 | 支出 | 结余 |", "| 8000.00 | 435.50 | 7564.50 |"} {
+		if !contains(got, want) {
+			t.Fatalf("缺 %q: %q", want, got)
+		}
 	}
 }
 

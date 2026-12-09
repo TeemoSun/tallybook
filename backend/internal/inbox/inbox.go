@@ -359,8 +359,9 @@ type addedTx struct {
 	income bool
 }
 
-// composeRecordReply 生成简洁清晰的入账回执：编号+事项+金额（分类），跨日带日期；
-// 撤销提示一行收尾，不再嵌套括号（用户反馈优化）。
+// composeRecordReply 生成入账回执（方案C，微信 Markdown 渲染）：加粗标题 +
+// 列表项，编号与金额加粗，跨日带日期；撤销提示一行收尾。
+// 备注/分类等用户原文经 parsing.EscapeMD 转义后回显，防止 * _ 等被微信当格式标记。
 func composeRecordReply(added []addedTx, today string) string {
 	item := func(a addedTx) string {
 		name := a.note
@@ -374,11 +375,11 @@ func composeRecordReply(added []addedTx, today string) string {
 		var b strings.Builder
 		fmt.Fprintf(&b, "#%d ", a.seq)
 		if name != "" && name != "待分类" {
-			fmt.Fprintf(&b, "%s ", name)
+			fmt.Fprintf(&b, "%s ", parsing.EscapeMD(name))
 		}
-		fmt.Fprintf(&b, "%s 元", amt)
+		fmt.Fprintf(&b, "**%s 元**", amt)
 		if a.cat != "" && a.cat != "待分类" {
-			fmt.Fprintf(&b, "（%s）", a.cat)
+			fmt.Fprintf(&b, "（%s）", parsing.EscapeMD(a.cat))
 		}
 		if a.date != "" && a.date != today {
 			if t, err := tz.ParseDate(a.date); err == nil {
@@ -389,14 +390,14 @@ func composeRecordReply(added []addedTx, today string) string {
 	}
 	var b strings.Builder
 	if len(added) == 1 {
-		fmt.Fprintf(&b, "已记账 %s", item(added[0]))
+		fmt.Fprintf(&b, "**已记账 #%d**\n- %s", added[0].seq, item(added[0]))
 		fmt.Fprintf(&b, "\n回复「撤销 #%d」可撤销", added[0].seq)
 	} else {
-		fmt.Fprintf(&b, "已记账 %d 笔：", len(added))
+		fmt.Fprintf(&b, "**已记账 %d 笔**", len(added))
 		for _, a := range added {
-			fmt.Fprintf(&b, "\n%s", item(a))
+			fmt.Fprintf(&b, "\n- %s", item(a))
 		}
-		fmt.Fprintf(&b, "\n逐笔回复「撤销 #编号」可撤销")
+		fmt.Fprintf(&b, "\n回复「撤销 #编号」可逐笔撤销")
 	}
 	return b.String()
 }
