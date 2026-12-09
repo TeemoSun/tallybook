@@ -1,71 +1,89 @@
-/* 类别标准：中性灰阶 + 系统蓝强调，iOS 观感；暗色跟随系统。 */
+/* M3 角色命名 × iOS 系统色值（DESIGN.md「Colors」）；暗色整体换挡。 */
 :root {
-  --bg: #f2f2f7;
-  --bg-elevated: #ffffff;
-  --label: #1c1c1e;
-  --label-secondary: #6d6d72;
-  --label-tertiary: #aeaeb2;
-  --separator: rgba(60, 60, 67, 0.12);
-  --blue: #007aff;
-  --blue-text: #0062cc; /* 小号文字用深蓝，白底对比 ≥4.5:1 */
-  --red: #ff3b30;
-  --red-text: #d70015;
-  --green: #34c759;
-  --green-text: #177a33; /* 白底对比 5.4:1 */
-  --fill: rgba(120, 120, 128, 0.12);
-  --fill-2: rgba(120, 120, 128, 0.08);
-  --sheet-bg: #f2f2f7;
-  --shadow-sheet: 0 -8px 40px rgba(0, 0, 0, 0.18);
+  /* 强调与破坏性 */
+  --primary: #007aff;
+  --on-primary: #ffffff;
+  --primary-text: #0062cc; /* surface 上蓝字，白底对比 ≥4.5:1 */
+  --error: #ff3b30;
+  --error-text: #d70015;
+  /* 账本领域扩展角色：收入（图形用 --income，文字用 --income-text） */
+  --income: #34c759;
+  --income-text: #177a33; /* 白底对比 5.4:1 */
+  /* 表面与文字 */
+  --surface: #f2f2f7;
+  --surface-container: #ffffff;
+  --surface-container-high: #ffffff;
+  --on-surface: #1c1c1e;
+  --on-surface-variant: #6d6d72;
+  --on-surface-tertiary: #aeaeb2;
+  --outline-variant: rgba(60, 60, 67, 0.12);
+  /* M3 state-layer 与图形底 */
+  --state-hover: rgba(120, 120, 128, 0.08);
+  --state-press: rgba(120, 120, 128, 0.12);
+  --bar-track: rgba(120, 120, 128, 0.08);
+  /* 阴影（elevation 3：对话框 / FAB） */
+  --shadow-dialog: 0 8px 24px rgba(0, 0, 0, 0.24);
+  --shadow-fab: 0 4px 12px rgba(0, 122, 255, 0.35);
+  /* 布局 */
+  --tabbar-height: 56px;
+  --bar-blur-bg: color-mix(in srgb, var(--surface-container) 88%, transparent);
 
   font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC',
     'Noto Sans SC', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   font-size: 16px;
-  line-height: 1.45;
-  color: var(--label);
-  background: var(--bg);
+  line-height: 1.5;
+  color: var(--on-surface);
+  background: var(--surface);
   /* 让原生控件/滚动条跟随主题 */
   color-scheme: light dark;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #000000;
-    --bg-elevated: #1c1c1e;
-    --label: #f2f2f7;
-    --label-secondary: #98989e;
-    --label-tertiary: #7c7c80;
-    --separator: rgba(84, 84, 88, 0.6);
-    --blue: #0a84ff;
-    --blue-text: #6db1ff;
-    --red: #ff453a;
-    --red-text: #ff7a72;
-    --green: #30d158;
-    --green-text: #5bda7e;
-    --fill: rgba(120, 120, 128, 0.24);
-    --fill-2: rgba(120, 120, 128, 0.16);
-    --sheet-bg: #1c1c1e;
-    --shadow-sheet: 0 -8px 40px rgba(0, 0, 0, 0.55);
+    --primary: #0a84ff;
+    --on-primary: #ffffff;
+    --primary-text: #6db1ff;
+    --error: #ff453a;
+    --error-text: #ff7a72;
+    --income: #30d158;
+    --income-text: #5bda7e;
+    --surface: #000000;
+    --surface-container: #1c1c1e;
+    --surface-container-high: #2c2c2e;
+    --on-surface: #f2f2f7;
+    --on-surface-variant: #98989e;
+    --on-surface-tertiary: #7c7c80;
+    --outline-variant: rgba(84, 84, 88, 0.6);
+    --state-hover: rgba(120, 120, 128, 0.24);
+    --state-press: rgba(120, 120, 128, 0.30);
+    --bar-track: rgba(120, 120, 128, 0.16);
+    --shadow-dialog: 0 8px 24px rgba(0, 0, 0, 0.5);
+    --shadow-fab: 0 4px 12px rgba(0, 0, 0, 0.5);
+    --bar-blur-bg: color-mix(in srgb, var(--surface-container) 88%, transparent);
   }
 }
 
-/* 手动覆盖（?theme=dark 测试开关 / 将来的手动主题设置） */
+/* 手动覆盖（?theme=dark|light 测试开关 / 将来的手动主题设置） */
 html[data-theme='dark'] { color-scheme: dark; }
 html[data-theme='light'] { color-scheme: light; }
 html[data-theme='dark'] {
-  --bg: #000000;
-  --bg-elevated: #1c1c1e;
-  --label: #f2f2f7;
-  --label-secondary: #98989e;
-  --label-tertiary: #7c7c80;
-  --separator: rgba(84, 84, 88, 0.6);
-  --blue: #0a84ff;
-  --blue-text: #6db1ff;
-  --red: #ff453a;
-  --red-text: #ff7a72;
-  --green: #30d158;
-  --green-text: #5bda7e;
-  --fill: rgba(120, 120, 128, 0.24);
-  --fill-2: rgba(120, 120, 128, 0.16);
-  --sheet-bg: #1c1c1e;
-  --shadow-sheet: 0 -8px 40px rgba(0, 0, 0, 0.55);
+  --primary: #0a84ff;
+  --on-primary: #ffffff;
+  --primary-text: #6db1ff;
+  --error: #ff453a;
+  --error-text: #ff7a72;
+  --income: #30d158;
+  --income-text: #5bda7e;
+  --surface: #000000;
+  --surface-container: #1c1c1e;
+  --surface-container-high: #2c2c2e;
+  --on-surface: #f2f2f7;
+  --on-surface-variant: #98989e;
+  --on-surface-tertiary: #7c7c80;
+  --outline-variant: rgba(84, 84, 88, 0.6);
+  --state-hover: rgba(120, 120, 128, 0.24);
+  --state-press: rgba(120, 120, 128, 0.30);
+  --bar-track: rgba(120, 120, 128, 0.16);
+  --shadow-dialog: 0 8px 24px rgba(0, 0, 0, 0.5);
+  --shadow-fab: 0 4px 12px rgba(0, 0, 0, 0.5);
 }

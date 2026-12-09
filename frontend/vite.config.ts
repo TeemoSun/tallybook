@@ -12,8 +12,9 @@ export default defineConfig({
   },
   server: {
     host: true,
+    // 默认代理到本机 8080；本机已跑常驻实例时可用 TALLY_API_PROXY 覆盖（不影响构建产物）
     proxy: {
-      '/api': 'http://127.0.0.1:8080',
+      '/api': process.env.TALLY_API_PROXY ?? 'http://127.0.0.1:8080',
     },
   },
 })

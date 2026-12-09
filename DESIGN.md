@@ -1,303 +1,309 @@
 ---
 name: TallyBook
-description: 自托管单人轻账本——iOS 类别标准的干净流水：灰阶分组列表、唯一系统蓝、语义色只落在数字上
+description: 自托管单人轻账本——Apple 骨架（排版与留白立层级、iOS 分组列表与大标题）× M3 度量（字阶/间距/形状/触控目标全部用 M3 token）
 colors:
-  bg: "#f2f2f7"
-  bg-elevated: "#ffffff"
-  sheet-bg: "#f2f2f7"
-  label: "#1c1c1e"
-  label-secondary: "#6d6d72"
-  label-tertiary: "#aeaeb2"
-  separator: "rgba(60, 60, 67, 0.12)"
-  fill: "rgba(120, 120, 128, 0.12)"
-  fill-2: "rgba(120, 120, 128, 0.08)"
-  blue: "#007aff"
-  blue-text: "#0062cc"
-  green: "#34c759"
-  green-text: "#177a33"
-  red: "#ff3b30"
-  red-text: "#d70015"
+  primary: "#007aff"
+  on-primary: "#ffffff"
+  primary-text: "#0062cc"
+  surface: "#f2f2f7"
+  surface-container: "#ffffff"
+  surface-container-high: "#ffffff"
+  on-surface: "#1c1c1e"
+  on-surface-variant: "#6d6d72"
+  on-surface-tertiary: "#aeaeb2"
+  outline-variant: "rgba(60, 60, 67, 0.12)"
+  error: "#ff3b30"
+  error-text: "#d70015"
+  income: "#34c759"
+  income-text: "#177a33"
+  state-hover: "rgba(120, 120, 128, 0.08)"
+  state-press: "rgba(120, 120, 128, 0.12)"
+  bar-track: "rgba(120, 120, 128, 0.08)"
 typography:
   display:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
     fontSize: "32px"
     fontWeight: 700
-    lineHeight: 1.45
-    letterSpacing: "0.02em"
+    lineHeight: "40px"
+    letterSpacing: "0"
   headline:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
-    fontSize: "17px"
+    fontSize: "24px"
     fontWeight: 600
-    lineHeight: 1.45
+    lineHeight: "32px"
+  stat:
+    fontFamily: "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
+    fontSize: "22px"
+    fontWeight: 600
+    lineHeight: "28px"
+  title:
+    fontFamily: "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
+    fontSize: "16px"
+    fontWeight: 600
+    lineHeight: "24px"
   body:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
     fontSize: "16px"
     fontWeight: 400
-    lineHeight: 1.45
-  subtitle:
+    lineHeight: "24px"
+  sub:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
-    fontSize: "15px"
-    fontWeight: 400
-    lineHeight: 1.45
-  label:
-    fontFamily: "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
-    fontSize: "13px"
-    fontWeight: 400
-    lineHeight: 1.45
+    fontSize: "14px"
+    fontWeight: 500
+    lineHeight: "20px"
   caption:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
     fontSize: "12px"
     fontWeight: 400
-    lineHeight: 1.45
+    lineHeight: "16px"
   micro:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
     fontSize: "11px"
-    fontWeight: 400
-    lineHeight: 1.45
+    fontWeight: 500
+    lineHeight: "16px"
 rounded:
   focus: "4px"
-  badge: "6px"
+  chip: "4px"
   control: "8px"
-  field: "10px"
   card: "12px"
-  sheet: "16px 16px 0 0"
-  pill: "9999px"
+  dialog: "28px"
+  full: "9999px"
 spacing:
-  xs: "4px"
-  sm: "8px"
-  md: "12px"
-  lg: "16px"
-  xl: "18px"
-components:
-  group-card:
-    backgroundColor: "{colors.bg-elevated}"
-    rounded: "{rounded.card}"
-  capsule:
-    backgroundColor: "{colors.bg-elevated}"
-    rounded: "{rounded.card}"
-    padding: "10px 12px"
-  button-primary:
-    backgroundColor: "{colors.blue}"
-    textColor: "#ffffff"
-    typography: "{typography.headline}"
-    rounded: "{rounded.card}"
-    height: "48px"
-    width: "100%"
-  button-primary-active:
-    backgroundColor: "{colors.blue}"
-    textColor: "#ffffff"
-    rounded: "{rounded.card}"
-    height: "48px"
-    width: "100%"
-  input:
-    backgroundColor: "{colors.bg-elevated}"
-    rounded: "{rounded.field}"
-    height: "44px"
-    padding: "10px 12px"
-  input-in-group:
-    backgroundColor: "{colors.fill-2}"
-    rounded: "{rounded.field}"
-    height: "44px"
-    padding: "10px 12px"
-  segmented-control:
-    backgroundColor: "{colors.fill}"
-    rounded: "{rounded.field}"
-    padding: "2px"
-  bottom-sheet:
-    backgroundColor: "{colors.sheet-bg}"
-    rounded: "{rounded.sheet}"
-    padding: "12px 16px calc(20px + env(safe-area-inset-bottom))"
-    width: "100%"
-  fab:
-    backgroundColor: "{colors.blue}"
-    textColor: "#ffffff"
-    rounded: "{rounded.pill}"
-    height: "56px"
-    width: "56px"
-  tab-item-active:
-    textColor: "{colors.blue-text}"
+  space50: "4px"
+  space100: "8px"
+  space150: "12px"
+  space200: "16px"
+  space300: "24px"
+  space400: "32px"
+  space600: "48px"
 ---
 
 # Design System: TallyBook
 
 ## Overview
 
-**Creative North Star: "一本安静的账（The Quiet Ledger）"**
+**North Star: "一本安静的账"——Apple 的克制 × Material 3 的秩序。**
 
-TallyBook 的视觉系统是一口 iOS 系统应用的账本声口：中性灰阶托底，白色分组卡片承载内容，唯一一枚系统蓝负责"可操作"。它把"流水列表 + 月结 + 分类占比"这个记账品类最朴素的骨架执行到极致的干净与可信——这是用户拍板的**类别标准**（工艺基准：随手记/钱迹的品类成熟度 × iOS 系统应用的克制），明确拒绝主题化装饰与仪表盘堆砌。
+分工裁决（用户拍板）：**骨架来自 Apple HIG**——层级靠排版与留白立起来，不靠卡片堆叠；每个视图 1–2 个强调操作；用 style 而不是 size 区分主次；iOS 分组列表、大标题、底部三栏标签栏；文案用动词。**度量来自 Material 3**——字阶（含行高）、间距刻度、形状圆角档位、elevation 档位、色彩角色（primary / on-primary / surface / on-surface / error …）、触控目标全部取 M3 token，不发明数值。
 
-可信来自机制而非风格：所有数字以 tabular-nums 对齐成列；收/支方向永远"符号＋颜色"双编码（＋/− 前缀搭配绿/红），撤销的行不被删除——灰化、加删除线、保留"# 编号"，账本不撒谎；小号彩色文字一律用加深的 `*-text` 变体保住白底 ≥4.5:1。深度是配给的：卡片与行完全平面，阴影只属于覆盖层（Bottom Sheet 的上行弥散影、FAB 的柔光）与标签栏的毛玻璃。
-
-密度是工具的密度：52px 最小行高、按日分组、日头带当日净额；三页（流水/月度概览/设置）单列 640px，桌面只是加宽、不是重排。动效几乎为零——状态即时切换，`prefers-reduced-motion` 下其余动画一刀切。"这本账是活的"指数据即时重算，不是界面表演。
+两个平台都不出现的：navigation rail、tonal surface（Android 专属组件）；渐变横幅、毛玻璃卡片堆叠、"A · B · C" 中点串、全大写 eyebrow、每区块 fade-in-up、全站一个圆角、"→" 后缀按钮。网页就是网页——参照惯例，不搬控件。（修订：bottom sheet 与"撰写"FAB 有 Apple 本家先例（UISheetPresentationController、Mail/Notes 撰写钮），作为 iOS 制式保留。）
 
 **Key Characteristics:**
-- 中性灰阶 + 唯一系统蓝（#007aff，小字用加深变体 #0062cc）；支出红、收入绿只落在数字、符号、状态点与数据条上
-- iOS 分组列表语法：#f2f2f7 底 + 白色 12px 圆角卡片 + 左缩进 1px 发丝分隔线，无阴影、无描边
-- 系统字体栈就是身份本身（iOS 品类基准的 deliberate 选择）；一切数字 tabular-nums
-- 深度配给制：仅 Bottom Sheet 上行弥散影、FAB 柔光（暗色转中性）、标签栏 20px 毛玻璃三处
-- 半径词汇 4/6/8/10/12/16 + 正圆（FAB、状态点）；触控目标 ≥44px，`env(safe-area-inset-bottom)` 全程让位
-- 暗色跟随系统（`prefers-color-scheme` + `html[data-theme='dark']` 镜像，`?theme=dark` 强制），全部 token 整体换挡为暗色值
+- 色彩角色制：surface 托底、surface-container 承载、primary 唯一强调、error 破坏性、income 为账本自定义扩展角色；红绿只落在数字、符号、状态点与数据条
+- iOS 分组列表语法 + 大标题 32/40；记账/编辑走**响应式表单动线**：移动端底部表单（sheet，iOS 制式）、桌面端居中对话框——同一内容两种承载
+- 确认与提示统一走 **iOS Alert 制式**居中对话框（270px 栏宽、发丝分隔、角色配色）——window.confirm/alert 退役
+- 全部数字 tabular-nums；方向永远"符号＋颜色"双编码；撤销行保留在列表里（灰化 + 删除线 + "已撤销"标签）
+- 触控目标 ≥44px（M3 48dp 档位用于列表行）；间距只用 4/8/12/16/24/32/48；圆角只用 4/8/12/28/full 五档
+- 状态层用 M3 数值：hover 0.08、press 0.12；卡片行列表完全平面（tone 分层，无阴影）；阴影只属于对话框与 FAB（elevation 3）
 
 ## Colors
 
-一套 iOS 系统灰阶加一枚系统蓝做强调，红绿只作为数字的语义色——冷、平、可信，没有任何装饰性颜色。
+色彩用 **M3 角色命名**（primary/on-*/surface/outline/error + 自定义 income），每个角色一张浅色值、一张暗色值，整体换挡。
 
-### Primary
+### Role 表（浅色 / 暗色）
 
-- **System Blue**（#007aff）：全系统唯一的强调色。落在 FAB、主按钮、支出占比条、`:focus-visible` 外环、`::selection`、`caret-color`、`accent-color`。它标记"可操作"，从不染文字以外的表面。暗色换挡为更亮的系统蓝。
-- **Accessible Blue**（#0062cc，加深变体）：小号彩色文字专用——列表行内文字按钮、标签栏激活态、"回本月"、导出 CSV 链接。白底对比 ≥4.5:1，这是 tokens.css 注释里写明的意图。
-
-### Semantic（方向语义色）
-
-- **System Green**（#34c759）：收入的数据条填充（月度概览收入分类占比）与状态点（QQ 连接正常、分类启用）。
-- **Accessible Green**（#177a33，加深变体）：一切收入数字与"收入"胶囊值。白底对比 5.4:1。暗色换亮变体。
-- **System Red**（#ff3b30）：仅用于行内错误提示文字（`.inline-error`）。暗色换亮变体。
-- **Accessible Red**（#d70015，加深变体）：破坏性操作文字——"撤销""删除"按钮。暗色换亮变体。
-
-### Neutral
-
-- **Grouped Background**（#f2f2f7）：页面底色与 Bottom Sheet 底色——iOS 分组列表的"托底灰"。
-- **Card White**（#ffffff）：分组卡片、胶囊、行、独立输入框的表面色。
-- **Primary Label**（#1c1c1e）：大标题、行标题、支出与结余数字——注意支出数字用主 label 色，不染红。
-- **Secondary Label**（#6d6d72）：副标题、日头、分类/备注元信息、字段标签、胶囊单位"元"、徽章文字。
-- **Tertiary Label**（#aeaeb2）：占位级信息——chevron、撤销行金额、未激活状态点、抓握手柄。
-- **Hairline Separator**（rgba(60,60,67,0.12)）：行间 1px 发丝线（左侧缩进 16px）与标签栏上缘。
-- **Fill 12%**（rgba(120,120,128,0.12)）：分段控件轨道、徽章底、分类圆点、滚动条拇指。
-- **Fill 8%**（rgba(120,120,128,0.08)）：白卡内嵌输入框底（iOS 内嵌文本框惯例）、占比条轨道。
-
-> 暗色：以上每个 token 在 `@media (prefers-color-scheme: dark)` 与 `html[data-theme='dark']` 中整体换挡（底变纯黑、卡变 #1c1c1e、蓝/红/绿升为亮变体、分隔线与填充提高不透明度）；精确值见 `.impeccable/design.json` 的 `colorMeta.*.dark`。
+| 角色 | 浅色 | 暗色 | 用途 |
+|---|---|---|---|
+| `--primary` | #007aff | #0a84ff | 主按钮底、焦点环、选区、caret、accent-color——"可操作"的唯一强调色 |
+| `--on-primary` | #ffffff | #ffffff | 主按钮上的文字 |
+| `--primary-text` | #0062cc | #6db1ff | surface 上的小号蓝色文字（行内链接、标签栏激活态），≥4.5:1 |
+| `--surface` | #f2f2f7 | #000000 | 页面托底、托底灰（iOS grouped background） |
+| `--surface-container` | #ffffff | #1c1c1e | 分组卡片、行、表单容器 |
+| `--surface-container-high` | #ffffff | #2c2c2e | 对话框浮层（暗色比容器再亮一档） |
+| `--on-surface` | #1c1c1e | #f2f2f7 | 主文字、支出与结余数字（支出不上红色） |
+| `--on-surface-variant` | #6d6d72 | #98989e | 副文字：元信息、字段标签、日头、说明 |
+| `--on-surface-tertiary` | #aeaeb2 | #7c7c80 | 占位级：时刻/编号辅助行、chevron、撤销行金额 |
+| `--outline-variant` | rgba(60,60,67,0.12) | rgba(84,84,88,0.6) | 1px 发丝线（行分隔、标签栏上缘、对话框分隔） |
+| `--error` | #ff3b30 | #ff453a | 破坏性 accent、行内错误提示 |
+| `--error-text` | #d70015 | #ff7a72 | surface 上的红色文字（撤销/删除按钮文字），≥4.5:1 |
+| `--income` | #34c759 | #30d158 | 收入数据条、正常状态点（图形，不上文字） |
+| `--income-text` | #177a33 | #5bda7e | 收入数字（文字变体），≥4.5:1 |
+| `--state-hover` | rgba(120,120,128,0.08) | rgba(120,120,128,0.24) | M3 hover state-layer |
+| `--state-press` | rgba(120,120,128,0.12) | rgba(120,120,128,0.30) | M3 press state-layer、分段控件轨道 |
+| `--bar-track` | rgba(120,120,128,0.08) | rgba(120,120,128,0.16) | 占比条轨道 |
 
 ### Named Rules
 
-**The One-Blue Rule.** 整个系统只有一枚强调色：系统蓝及其文字变体。强调的稀缺就是它的可用性。
+**The One-Accent Rule.** 唯一强调色是 primary（系统蓝）及其文字变体；强调的稀缺就是它的可用性。error 是角色不是第二强调色——它只在破坏性与错误语境出现。
 
-**The Numbers-Wear-Color Rule.** 红/绿语义色只落在数字、方向符号、状态点与数据条上，永不上按钮、背景、标签栏或任何外观件；方向永远符号＋颜色双编码，不依赖色觉。
+**The Numbers-Wear-Color Rule.** 红/绿语义色只落在数字、方向符号、状态点与数据条上，永不上按钮、背景、标签栏或外观件；方向永远"符号＋颜色"双编码，不依赖色觉；彩色小字必须走 `*-text` 变体。
 
-**The Text-Gets-Text-Variants Rule.** 彩色文字一律用加深/提亮的 `*-text` 变体（#0062cc / #177a33 / #d70015），不用原生色直排小字——原色只属于图形（按钮底、条、点、焦点环）。
+**The M3-Role Naming Rule.** 颜色一律引用角色变量，CSS 里不许出现裸色值；"蓝=可操作、红=破坏性、绿=收入"由角色承担，换主题不改结构。
 
 ## Typography
 
-**Display Font:** 系统字体栈（-apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif）
-**Body Font:** 同一根系统栈；`lang="zh-CN"`，中文回落 PingFang SC / HarmonyOS Sans SC / Noto Sans SC
-**Label/Mono Font:** 无独立字体；数字用 `font-variant-numeric: tabular-nums`（`.num`）承担"等宽"职责
+**Display/Body Font:** 系统字体栈（-apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif）；中文回落 PingFang/HarmonyOS/Noto，西文与数字由系统栈承担，无 webfont。数字一律 `tabular-nums`（`.num`）。
 
-**Character:** 系统字体栈在这里不是省事，而是身份——iOS 品类基准的 deliberate 选择（用户确认的参照系），无 webfont、无展示字体。页面只信任一个声口，层级全靠字号与字重。
+### 字阶（M3 typescale，尺寸与行高逐项对应 token）
 
-### Hierarchy
-
-- **Display**（700，32px / ≥700px 视口 36px，行高 1.45，字距 0.02em）：大标题"流水 / 月度概览 / 设置"，每页唯一。
-- **Headline**（600，17px）：一切"值的声口"——金额、胶囊数值、Sheet 标题、区块标题（h2）、主按钮文字。金额在此之上叠加 `.num` 与语义色。
-- **Body**（400，16px）：行标题、行值、输入框、正文基线（`:root` 16px/1.45）。输入固定 16px 防 iOS 聚焦缩放。
-- **Subtitle**（400，15px）：月份行、分段控件文字、占比条分类名。
-- **Label**（400–600，13px）：元信息行（分类 · 支付方式 · # 编号）、字段标签、日净额、行副文、说明注释（行高 1.5）；日头"今天/昨天"用 14px/600；行内操作文字 13px/500。
-- **Caption**（400，12px）：胶囊标签、币种后缀"元"、徽章。
-- **Micro**（400，11px）：标签栏文字。全系统唯一 11px。
-- **金额输入**（600，26px，`.num`）：Sheet 里唯一的超大输入，是表单的视觉重心。
+| 台阶 | 值 | M3 token（size / line-height / weight） | 用途 |
+|---|---|---|---|
+| display | 700 32/40 | headline-large 32/40（weight 取 Apple 大标题 700） | 页面大标题（流水/月度概览/设置），每页唯一 |
+| headline | 600 24/32 | headline-small 24/32 | 表单金额输入（唯一的超大输入，视觉重心） |
+| stat | 600 22/28 | title-large 22/28 | 月结统计值 |
+| title | 600 16/24 | title-medium 16/24（weight 600 取 Apple 导航标题） | 顶栏标题、空态标题 |
+| body | 400 16/24 | body-large 16/24 | 行标题、字段标签、输入、正文基线（16px 防 iOS 聚焦缩放） |
+| sub | 500 14/20 | title-small 14/20 medium | 日头、分段控件文字、占比条分类名 |
+| body-sub | 400 14/20 | body-medium 14/20 | 空态提示、说明注释（行高 1.5） |
+| caption | 400 12/16 | body-small 12/16 | 行副文（分类/支付）、统计标签、字段说明 |
+| micro | 500 11/16 | label-small 11/16 medium | 标签栏文字、行辅助行（时刻/编号）——全系统最小字号 |
 
 ### Named Rules
 
-**The Tabular Ledger Rule.** 每一个数字——金额、小计、结余、占比、编号——都必须挂在 `.num`（tabular-nums）下；列对齐是这本账可信的机械来源。
+**The Tabular Ledger Rule.** 每一个数字——金额、净额、统计值、占比、编号——都挂在 `.num` 下；列对齐是这本账可信的机械来源。
 
-**The System Voice Rule.** 不引入 webfont、不引入展示字体；层级只允许在既有字号/字重台阶上取值，不发明新台阶。
+**The System Voice Rule.** 不引入 webfont；字号/字重只允许在上表台阶上取值；行高必须随台阶走（不许 16px 配 1.45 这类随意行高）。
+
+**The Copy-Is-Plain Rule.** 文案用动词、用用户的话（"保存修改"不是"提交"）；副文用中文标点（"，"）自然连接，不用中点串装饰。
 
 ## Layout
 
-单列移动优先：内容列 `max-width: 640px` 居中，左右 16px 阴沟（`.page`），底部固定件让位 `padding-bottom: calc(76px + env(safe-area-inset-bottom))`。≥700px 视口"放大而非重排"：列宽 720px、大标题 32→36px，结构不重排（用户原则：手机优先，桌面是放大）。`viewport-fit=cover` + `env(safe-area-inset-bottom)` 贯穿页面底部、标签栏、FAB、Sheet。
+单列移动优先：内容列 `max-width: 640px` 居中，左右 gutter 16（space200）；≥700px 视口加宽到 680px，结构不重排（手机/桌面交互一致）。底部固定件让位 `env(safe-area-inset-bottom)`。
 
-空间节奏：分组卡片间距 18px；胶囊三等分栅格（gap 8px，下距 16px）；表单字段下距 14px；行内间距 8/12px（行 padding 8px 16px，元素 gap 12px）；日头 `16px 4px 6px`。固定 chrome：底部标签栏（flex 三等分，按钮 min-height 48px）+ FAB（right 20px，bottom 72px + safe-area）。
+**垂直节奏（全部 M3 间距刻度）：** 大标题下 8；统计带上下 16/24；卡片组之间 8（space100，iOS 分组密度）；区块标题与卡片间 8/16；行内水平 padding 16；表单行高 44（字段）/48（列表行）。
 
-密度：流水行最小高 52px、交易行 `10px 16px`；列表按日分组，日头左侧"今天/昨天/M/D"、右侧当日净额（"净 X"）。触控目标基线 ≥44px（输入 44、标签栏 48、主按钮 48、Sheet 取消 44）；已知的低于基线的例外见 Components 中如实标注，不作为规则。
+**固定 chrome：**
+- **顶栏（Top App Bar）**：sticky top 0，高 48，透明度混合 surface + `blur(20px)`（滚动后显现标题）；leading = 取消（表单态），trailing = 唯一主操作（Apple：one primary action, trailing side）
+- **底部标签栏（Tab Bar）**：固定底部，高 56 + safe-area，`blur(20px)` + surface-container 88% 混合 + 上缘发丝线；三项（流水/概览/设置），图标 24 + 文字 11/16；未激活 on-surface-variant，激活 primary-text
+- **撰写 FAB**：右下 52px 正圆、primary 底、白色 +（单字符控制符）、level 3 柔影（`0 4px 12px rgba(0,122,255,0.35)`，暗色转中性）；锚定内容列右缘；仅流水页出现；打开记账表单（Apple Mail/Notes 撰写钮惯例）
+- **大标题**：不在顶栏里，是内容的第一个元素（iOS large title）；顶栏标题滚动过它后才显现（IntersectionObserver，瞬时切换无动画）
 
 ## Elevation & Depth
 
-默认全平面。深度由三层"托底灰 vs 卡片白"的色调分层加 1px 发丝线承担，卡片与行**从不**投影、**从不**描边。系统只有三处被批准的深度装置：① Bottom Sheet 的上行弥散影 `0 -8px 40px rgba(0,0,0,0.18)`（暗色 0.55），方向朝上、告诉用户"这是覆盖层"；② FAB 柔光 `0 4px 16px rgba(0,122,255,0.4)`——全系统唯一带色阴影，暗色下按规则收敛为中性黑 `0 4px 16px rgba(0,0,0,0.55)`（不用蓝色光晕）；③ 标签栏毛玻璃：`backdrop-filter: blur(20px)` + `color-mix(in srgb, var(--bg-elevated) 88%, transparent)` + 上缘发丝线，用透透明度而非阴影表达"浮在流水之上"。无任何硬偏移阴影。
+tone 分层承担深度：surface 托底、surface-container 卡片，**卡片与行永远平面**（无阴影无描边）。M3 elevation 档位只批准两处：
 
-### Shadow Vocabulary
+| 档位 | 用途 |
+|---|---|
+| level 0 | 页面、卡片、行（tone 分层 + 发丝线） |
+| level 3 | 居中对话框与 FAB（对话框 `0 8px 24px rgba(0,0,0,0.24)`；FAB `0 4px 12px rgba(0,122,255,0.35)`，暗色均转中性 `rgba(0,0,0,0.5)`） |
 
-- **sheet-lift**（`0 -8px 40px rgba(0,0,0,0.18)`；暗色 `rgba(0,0,0,0.55)`）：Bottom Sheet 专用上行弥散影，覆盖层身份标记。
-- **fab-glow**（`0 4px 16px rgba(0,122,255,0.4)`；暗色强制中性 `rgba(0,0,0,0.55)`）：仅 FAB；亮色是蓝柔光，暗色一律中性深度。
+顶栏与标签栏的浮感来自毛玻璃（blur + 半透明混合），不来自阴影。无任何硬偏移阴影。
 
 ### Named Rules
 
-**The Flat Ledger Rule.** 卡片与行永远平面——无阴影、无描边；阴影只发给覆盖层（Sheet、FAB）与毛玻璃标签栏。看到卡片投影就是错的。
+**The Flat Ledger Rule.** 卡片与行永不投影、永不描边；阴影只属于对话框。看到卡片投影就是错的。
 
 ## Shapes
 
-圆角词汇表：焦点环 4px → 徽章 6px → 分段控件内钮 8px → 输入框/分段轨道 10px → 卡片/胶囊/主按钮 12px → Sheet 上缘 16px（下缘 0）→ 正圆（FAB 56px、状态点/分类点 8px、抓握手柄 36×5px r3）。卡片语言是无边框的实心填充：白卡靠与托底灰的色差立形，永不加 border；1px 线只允许出现在行间发丝线（左侧缩进 16px 的 iOS 内缩式）与标签栏上缘。表单控件无描边，靠填充色（白卡外白色、白卡内 8% 灰）显形。
+圆角五档，全部 M3 corner 档位：
+
+| 档位 | 值 | 用途 |
+|---|---|---|
+| focus / chip | 4 / 4 | 焦点环；"已撤销"等小标签 |
+| control | 8 | 分段控件轨道与滑块、独立输入框（移动端表单行内控件无圆角） |
+| card | 12 | 分组卡片、月结统计容器（medium 12dp） |
+| dialog | 28 | 居中对话框（extra-large 28dp） |
+| full | 9999px | 主按钮（M3 filled button 全胶囊）、状态点、图标按钮 |
+
+1px 线只允许：行间发丝线（左缩进 16 的 iOS 内缩式）、标签栏/对话框内分隔线、统计带竖分隔。表单控件无描边，靠填充与底色显形。
 
 ## Components
 
-### 分组列表（Grouped List）— 系统的骨架
+### 分组列表（Grouped List）— 骨架
 
-- **卡片：** `--bg-elevated` 白底、12px 圆角、`overflow: hidden`、下距 18px、无阴影无描边。
-- **行：** min-height 52px、padding 8px 16px、gap 12px；行间发丝线 `::before` 高 1px、左缩进 16px、右到边。
-- **行内结构：** 左分类圆点（10px 实心圆，`--fill` 中性灰——分类不用彩色点）、主区（标题 16px + 副文 13px 次级色省略号）、右值区（16px，`.num` 金额）。可点击行是真实 `<button>`（整行宽、左对齐文字）。
-- **交易行：** padding 10px 16px，金额 17px/600；元信息行 13px 次级色："分类 · 支付方式 · 时刻 · # 编号"（编号透明度 0.85）。行内"修改/撤销"文字按钮 13px（蓝文字变体/红文字变体），min-height 28px——**低于 44px 基线的已知偏差，如实保留、不升格为规则**。
-- **撤销行：** 标题透明度 0.5、金额三等灰加删除线、元信息追加"· 已撤销"文字——行保留在列表里。
+- **卡片：** surface-container、12 圆角、`overflow: hidden`、组间距 8；无阴影无描边。
+- **行（48dp 档）：** min-height 48、padding 12/16；行间发丝线左缩进 16。
+- **交易行（两行制）：** 标题 body 16/24（note || category_name）；副文 caption 12/16 on-surface-variant："分类，支付方式"（中文逗号连接，无中点）；trailing 右对齐：金额 16/24 600 `.num`（符号＋颜色双编码），其下辅助行 micro 11/16 on-surface-tertiary："12:15　#6"（空格分隔）。**行内零操作按钮**——点击整行进编辑页；触控目标即整行（≥48）。
+- **撤销行：** 标题与金额 on-surface-tertiary + 删除线；副文追加"已撤销"chip（4 圆角、state-press 底）；不可点击。
+- **日头：** sub 14/20 on-surface-variant（"今天 / 昨天 / 12月7日"）+ 右侧当日净额 caption `.num`。
 
-### 月结胶囊（Capsule）— 签名组件
+### 月结统计带（Stat Band）— 签名组件
 
-三等分栅格（gap 8px），白卡 12px 圆角、padding 10px 12px；标签 12px 次级色，值 17px/600 `.num`，右缀 12px/400 次级"元"。支出与结余用主 label 色，收入用绿文字变体——红/绿不落在胶囊底色上。月份切换时即时重算。
+无卡片盒子——三列纯排版（Apple Stocks/Health 语法）：标签 caption on-surface-variant + 值 stat 22/28 600 `.num`（支出/结余 on-surface，收入 income-text），竖向发丝线分隔三列，上下 16/24。月份切换即时重算。
 
 ### 金额（Amount）— 签名组件
 
-`.num`（tabular-nums）+ `.dir-sign`（＋/−，600）+ 方向类：支出 = 主 label 色，收入 = 绿文字变体，撤销 = 三等灰 + 删除线。符号与颜色双编码，色觉不可依赖。
+`.num` + 方向符号（＋/−，600）+ 方向类：支出 on-surface、收入 income-text、撤销 on-surface-tertiary + 删除线。符号与颜色双编码。
+
+### 顶栏（Top App Bar）
+
+sticky、48 高；滚动前透明（仅 trailing 操作可见），滚过大标题后混合 surface 88% + blur + 下缘发丝线并显现 title 16/24 600。trailing 唯一主操作：`记一笔`（filled，44 高、full 圆角、body 500）——流水页专属；表单页为 leading `取消`（text）+ trailing `保存`（filled，无效时 disabled）。
 
 ### 按钮
 
-- **Shape:** 主按钮 12px 圆角、全宽、min-height 48px；文字按钮无底、无框。
-- **Primary:** `--blue` 底、白字 17px/600；`disabled` 不透明度 0.4、`:active` 0.85——用透明度而非变色表达按压。
-- **Text 按钮:** 蓝文字变体 13–15px（破坏性动作用红文字变体）；44px 级别的（Sheet 取消、分类行操作）显式给 min-height 44px。
-- **Focus:** 全局 `:focus-visible` 2px `--blue` 外环、offset 2px、4px 圆角。
+- **Filled（primary）：** primary 底、on-primary 文字、full 圆角、高 44（M3 container 40 + 任务书触控 44）、padding 0 20、文字 body 500；disabled 透明度 0.38；press 用 state-layer（on-primary 0.12）而非缩放。
+- **Text：** primary-text 或 error-text、min 44×44、padding 0 12；破坏性用 error-text（Apple destructive role）。
+- **Icon：** 44×44 命中区、24 图标内联 SVG（stroke 1.8 currentColor 圆帽）；chevron 用于月份切换与行导航。
+- **Focus：** 全局 `:focus-visible` 2px primary 环、offset 2px、4 圆角。
+- **每视图主操作 ≤2 个**；同权重选项用 style 区分，不用 size。
 
-### 输入与分段控件
+### 表单（响应式动线：移动 sheet / 桌面对话框）
 
-- **字段:** 标签 13px 次级色（下距 6px）+ 输入框 min-height 44px、10px 圆角、无边框；白底页上白卡色、白卡内 8% 灰。字号恒 16px。金额输入 26px/600 `.num`。
-- **分段控件（Seg）:** 轨道 `--fill` 10px 圆角 padding 2px，内钮 8px 圆角 min-height 40px 15px 次级色；激活钮白卡色 + 主 label + 600。用于收/支方向与分类方向切换。
-- **错误:** 行内错误 13px 红字（`.inline-error`）。
+- **承载：** 同一表单内容，移动端（<700px）底部表单（抓柄 + 28 上缘圆角 + 变暗背景 + 88vh 内滚动），桌面端居中对话框（28 圆角 + level 3 阴影 + 定宽 480）。Esc / 点击背景关闭。
+- **容器：** iOS 分组制式——字段是卡片里的**行**（label body 16 左、控件右），行高 44、发丝线分隔；金额行独占（headline 24/32 600 `.num` 右对齐）。
+- **头部：** 左"取消"（text），中标题 title，右"保存"（filled；无效时 disabled）——Apple sheet 的取消/保存位置。
+- **分段控件：** state-press 轨道 8 圆角 padding 2；滑块 surface-container 8 圆角；文字 sub 14/20；role="radiogroup" 方向键可达。
+- **校验：** 错误行内 caption error-text；提交失败滚动并聚焦第一个错误字段；Enter 提交（语义 `<form>`）。
+- **离开守卫：** 有未保存修改时，取消/Esc/点背景一律先过确认对话框；保存成功关闭并刷新列表。
 
-### Bottom Sheet — 签名组件
+### 撰写 FAB
 
-- **Backdrop:** rgba(0,0,0,0.4) 全屏；**Sheet:** `--sheet-bg`、上缘 16px 圆角、`--shadow-sheet`、max-height 88vh 内滚动、padding `12px 16px calc(20px + env(safe-area-inset-bottom))`。
-- **抓握手柄:** 36×5px、3px 圆角、三等灰、水平居中。
-- **头部:** 左"取消"（蓝文字变体 16px，min-height 44px）、中标题 17px/600（右侧 44px 占位保持居中）。
-- **行为:** Esc 关闭、点背景关闭、打开时锁 body 滚动；`role="dialog"` + `aria-modal`。
+52px 正圆、primary 底、白 +（28px 单字符）、level 3 柔影（亮色带主色柔光、暗色转中性）；`right: 16px; bottom: calc(72px + env(safe-area-inset-bottom))`，≥700px 视口锚定内容列右缘；`:active` state-layer 按压；仅流水页挂载，aria-label="记一笔"。
 
-### 底部标签栏（Tab Bar）
+### 对话框（Dialog）— 签名组件
 
-固定底部、三等分；`blur(20px)` + 88% 卡白混合 + 上缘发丝线；每项纵向图标 24px + 文字 11px，min-height 48px，`padding-bottom: env(safe-area-inset-bottom)`。未激活三等灰，激活蓝文字变体。图标一律内联 SVG（fill none、stroke currentColor、1.8 描边、圆帽圆角）：列表=三横线、概览=三立柱、设置=齿轮。导航切换只换 hash 不重载。
-
-### FAB（浮动新增按钮）
-
-56px 正圆、`--blue` 底、白"+"（28px）；蓝柔光阴影（暗色转中性）；`right: 20px; bottom: calc(72px + env(safe-area-inset-bottom))`；`:active` 缩放 0.96。打开记账 Bottom Sheet。
+**iOS Alert 制式**（不是 Android dialog）：居中、栏宽 270、surface-container-high、28 圆角、内边距 20/16/16；title title 16/24 600 居中、message body-sub 14/20 居中；按钮区上缘发丝线、两枚并排（中间发丝竖线）：取消（600）/ 动作（400，破坏性 error-text）。`role="alertdialog"`、焦点移入、Esc=取消、关闭归还焦点。所有确认（撤销、删除、解绑、放弃修改）与错误提示走它——window.confirm/alert 退役。
 
 ### 占比条（Share Bars）
 
-行 min-height 44px：分类名（15px，定宽 72px）+ 8px 高圆角条（轨道 8% 灰，支出填蓝、收入填绿）+ 右对齐金额（14px `.num`，"X（N笔）"）。宽度按最大占比归一，最小可见 4%。
+行 44：分类名 sub 14/20（定宽 88）+ 8 高条（轨道 bar-track，支出 primary、收入 income）+ 右侧金额 caption `.num`（"883.00，3笔"——逗号连接）。宽度按最大占比归一，最小可见 4%。
 
 ### 状态件
 
-状态点 8px 正圆（正常绿/未接入三等灰）；徽章 12px 文字 + `--fill` 底 6px 圆角；说明注释 13px/1.5 次级色；空状态居中（标题 17px/600 主色 + 提示 14px 次级色，padding 48px 24px）。
+状态点 8 正圆（income / on-surface-tertiary）；"已撤销" chip 4 圆角；空态居中排版（title 16/600 + body-sub 14/20 on-surface-variant，无插画）；加载态用占位骨架（bar-track 底、8 圆角、无动画）；错误态 = 文案 + 重试 text 按钮。
 
 ## Do's and Don'ts
 
 ### Do:
 
-- **Do** 把系统字体栈当作身份：`-apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif`——这是 iOS 品类基准的 deliberate 选择。
-- **Do** 给每一个数字挂 `.num`（tabular-nums）：金额、小计、净额、结余、占比、编号，无一例外。
-- **Do** 方向语义双编码：`.dir-sign` ＋/− 符号 + 绿/红文字变体；撤销行叠加删除线与"已撤销"文字，不依赖色觉。
-- **Do** 小号彩色文字一律用文字变体：蓝 #0062cc、绿 #177a33、红 #d70015（暗色用对应亮变体）。
-- **Do** 主题化浏览器原生面：`::selection` rgba(0,122,255,0.25)、`caret-color`/`accent-color` 蓝系、6px 细滚动条（thumb `--fill`）。
-- **Do** 保持 `:focus-visible` 2px 蓝环（offset 2px、4px 圆角）与 `prefers-reduced-motion` 全禁开关；`env(safe-area-inset-bottom)` 在页底/标签栏/FAB/Sheet 四处都让位。
-- **Do** 触控目标 ≥44px（标签栏 48、输入 44、主按钮 48、Sheet 取消 44）。
+- **Do** 用 M3 token 说话：尺寸、间距、圆角、字阶、state-layer 不透明度全部可溯源；新数值先进 DESIGN.md 再进 CSS。
+- **Do** 层级靠排版与留白：大标题、字重、灰阶变体；强调操作每视图 ≤2、用 style 不用 size 区分主次。
+- **Do** 每一个数字挂 `.num`；方向符号＋颜色双编码；撤销行保留、灰化、加删除线。
+- **Do** 确认/错误一律走 Alert 制式对话框；破坏性按钮用 error-text 文字按钮，主操作永不破坏性。
+- **Do** `:focus-visible` 2px primary 环、`env(safe-area-inset-bottom)` 全程让位、`prefers-reduced-motion` 下禁用过渡。
 
 ### Don't:
 
-- **Don't** 主题化装饰：无季节皮肤、无插画、无渐变、无装饰图形、无品牌染色面——账本是工具。
-- **Don't** 仪表盘堆砌：图表只允许 8px 分类占比条这一种形态；不新增卡片网格、仪表盘组件或第二图表。
-- **Don't** 给卡片或行加阴影、描边（The Flat Ledger Rule）；阴影只属于 Sheet、FAB、毛玻璃标签栏三处。
-- **Don't** 让红/绿落在外观件上：不上按钮、不上背景、不上标签栏、不上胶囊底色；只上数字、符号、状态点、数据条。
-- **Don't** 引入第二强调色；也**Don't** 用原生红/绿/蓝直排小字——文字必须走 `*-text` 变体。
-- **Don't** 用 emoji 或图标字体做图标：chrome 图标一律 24px 内联 SVG、1.8 描边、currentColor；唯一例外是单字符控制符（FAB 的"+"、月份行的"‹ ›"、保存成功的"已保存 ✓"后缀），它们是字符不是图标。
-- **Don't** 使用硬偏移阴影（hard offset drop shadows）；仅有的两枚阴影是 sheet-lift 与 fab-glow。
-- **Don't** 加装饰性动画或全局 transition：状态即时切换，动效预算保留给"数据即时重算"。
+- **Don't** 引入 navigation rail、tonal surface、渐变横幅、毛玻璃卡片堆叠、中点串、全大写 eyebrow、全站统一圆角、"→" 后缀按钮、每区块 fade-in-up。
+- **Don't** 卡片堆叠立层级：层级来自排版；卡片只在"分组容器"这个语义出现。
+- **Don't** 给卡片或行加阴影描边（The Flat Ledger Rule）；阴影只属于对话框。
+- **Don't** 红/绿上外观件、第二强调色、裸色值直写 CSS、原色小字（必须 `*-text` 变体）。
+- **Don't** emoji/图标字体做图标：一律 24px 内联 SVG、1.8 描边、currentColor；单字符控制符（＋、‹ ›）除外。
+- **Don't** 装饰性动画或全局 transition：状态即时切换，动效预算留给"数据即时重算"。
+- **Don't** window.confirm/window.alert：提示与确认走统一对话框组件。
+
+## M3 Token 对照表（每个变量的依据）
+
+| CSS 变量 / 台阶 | 取值 | 依据 |
+|---|---|---|
+| `--primary` #007aff / #0a84ff | 强调色角色 = M3 `primary`；色值 = Apple systemBlue（HIG） | M3 color roles；Apple HIG 系统色 |
+| `--on-primary` #ffffff | M3 `on-primary` | M3 color roles |
+| `--primary-text` #0062cc / #6db1ff | surface 上蓝字变体（对比 ≥4.5:1，WCAG 1.4.3） | WCAG 2.2 AA（mobile web MUST） |
+| `--surface` #f2f2f7 / #000 | M3 `surface`；色值 = iOS grouped background | M3 color roles；Apple HIG |
+| `--surface-container` #fff / #1c1c1e | M3 `surface-container`；= iOS secondarySystemGroupedBackground | 同上 |
+| `--surface-container-high` #fff / #2c2c2e | M3 `surface-container-high`（对话框浮层） | M3 elevation/color roles |
+| `--on-surface` / `--on-surface-variant` / `--on-surface-tertiary` | M3 on-* 角色；= iOS label 三级 | M3 color roles |
+| `--outline-variant` | M3 `outline-variant`（发丝线/分隔） | M3 color roles |
+| `--error` / `--error-text` | M3 `error` 角色 + 文字变体（对比 ≥4.5:1） | M3 color roles；WCAG |
+| `--income` / `--income-text` | 自定义扩展角色（账本领域语义，M3 无此角色，结构上按扩展角色登记） | M3 design tokens 结构 |
+| `--state-hover` 0.08 / `--state-press` 0.12 | M3 state-layer opacity：hover 0.08、press/focus 0.1→press 0.12 | M3 interaction states |
+| display 32/40 | `md.sys.typescale.headline-large` size/lh；weight 700 = Apple large title | M3 typescale + Apple HIG |
+| headline 24/32 | `md.sys.typescale.headline-small` | M3 typescale |
+| stat 22/28 | `md.sys.typescale.title-large` | M3 typescale |
+| title 16/24 | `md.sys.typescale.title-medium`（600 = Apple 导航标题字重） | M3 typescale + Apple |
+| body 16/24 | `md.sys.typescale.body-large` | M3 typescale |
+| sub 14/20 | `md.sys.typescale.title-small`（medium） | M3 typescale |
+| body-sub 14/20 | `md.sys.typescale.body-medium` | M3 typescale |
+| caption 12/16 | `md.sys.typescale.body-small` | M3 typescale |
+| micro 11/16 | `md.sys.typescale.label-small`（medium） | M3 typescale |
+| 间距 4/8/12/16/24/32/48 | M3 8dp 刻度（space50–space600 子集，space100=8dp） | M3 spacing scale |
+| 卡片 12 / 对话框 28 / 控件 8 / chip 4 | `md.sys.shape.corner` medium 12 / extra-large 28 / small 8 / extra-small 4 | M3 shape |
+| 主按钮 full、高 44 | M3 filled-button 全胶囊、container 40dp；触控目标按任务书与 WCAG 2.5.8 提到 44px | M3 buttons + Apple 44pt 惯例 |
+| FAB 52px 正圆 | Apple Mail/Notes 撰写钮惯例（收敛尺寸防 Android 观感）；阴影 = M3 elevation 3 的柔化表达 | Apple HIG + M3 elevation |
+| 底部表单（sheet）上缘 28 圆角 | M3 bottom sheet container shape extra-large 28dp（顶角）；iOS 制式承载 | M3 sheets + Apple sheet 惯例 |
+| 列表行 48 / 表单行 44 | M3 menu/list-item 48dp 档；44 = Apple 触控目标 | M3 lists + Apple |
+| 标签栏高 56、图标 24 | Apple tab bar 惯例（49pt 级）+ 图标 24px 网格 | Apple HIG tab bars |
+| elevation 3 阴影 | `md.sys.elevation.level3`（6dp 档位的 web 阴影表达） | M3 elevation |
+| 断点 700px 加宽 | 借用 size-class 启发式（compact < 768），本项目取 700 内容列宽 | Apple layout（transferred） |
+
+> 平台备注（M3 web 无官方实现）：运行时控件全部为自绘实现，M3 以"设计数据源"身份提供 token 与规格，映射为 CSS 自定义属性；Apple HIG 提供骨架惯例（大标题、分组列表、Alert 制式、取消/保存位置）。web 端对比度一律按 WCAG 2.2 AA 验收。

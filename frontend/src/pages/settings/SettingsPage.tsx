@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, yuanToCents } from '../../api'
 import type { Category } from '../../types'
 import { useSettingsGroup } from '../../hooks/useSettingsGroup'
-import { Input, Row, Select } from '../../ui'
+import { FieldRow, Input, Row, Seg, Select, Switch, TopBar, useConfirm, useScrolledPast } from '../../ui'
 
 // 待处理中心：草稿补全 + 失败消息重放（零丢失闭环的读侧）
 function PendingCenter() {
@@ -52,7 +52,7 @@ function PendingCenter() {
       await api.retryEvent(id)
       await reload()
     } catch (e) {
-      window.alert(e instanceof Error ? e.message : String(e))
+      setError(e instanceof Error ? e.message : String(e))
     }
   }
 
@@ -60,44 +60,55 @@ function PendingCenter() {
 
   return (
     <>
-      <h2 style={{ fontSize: 17, fontWeight: 600, margin: '6px 2px 10px' }}>待处理</h2>
+      <h2 className="section-title">待处理</h2>
       <div className="group">
         {drafts.map((g) => (
           <div className="row" key={`d-${g.id}`}>
             <div className="row-main">
-              <div className="row-title">#{'D'}{g.draft_no} 待补全</div>
+              <div className="row-title"># {g.draft_no} 待补全</div>
               <div className="row-sub">{g.clarify || g.raw_text || g.text}</div>
               {resolving === g.id && (
-                <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                  <input
-                    className="input num"
-                    style={{ width: 120 }}
-                    inputMode="decimal"
-                    placeholder="金额"
-                    aria-label="补全金额"
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                  />
-                  <input
-                    className="input"
-                    style={{ flex: 1 }}
-                    placeholder="备注（可选）"
-                    aria-label="补全备注"
-                    value={note}
-                    onChange={(e) => setNote(e.target.value)}
-                  />
-                  <button className="primary-btn" style={{ width: 'auto', padding: '0 14px', marginTop: 0 }} onClick={() => void resolve(g.id)}>
-                    入账
-                  </button>
+                <div className="field-group" style={{ marginTop: 8 }}>
+                  <div className="field-row">
+                    <span className="field-label">金额（元）</span>
+                    <div className="field-value">
+                      <input
+                        className="input num"
+                        style={{ width: 120 }}
+                        inputMode="decimal"
+                        placeholder="0.00"
+                        aria-label="补全金额"
+                        value={amount}
+                        onChange={(e) => setAmount(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <div className="field-row">
+                    <span className="field-label">备注</span>
+                    <div className="field-value">
+                      <input
+                        className="input"
+                        placeholder="可选"
+                        aria-label="补全备注"
+                        value={note}
+                        onChange={(e) => setNote(e.target.value)}
+                      />
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
             {resolving === g.id ? (
-              <button style={{ color: 'var(--label-secondary)', fontSize: 14, minHeight: 44 }} onClick={() => setResolving(null)}>
-                收起
-              </button>
+              <div style={{ display: 'grid', gap: 2 }}>
+                <button className="btn-small" onClick={() => void resolve(g.id)}>
+                  入账
+                </button>
+                <button className="btn-small" style={{ color: 'var(--on-surface-variant)' }} onClick={() => setResolving(null)}>
+                  收起
+                </button>
+              </div>
             ) : (
-              <button style={{ color: 'var(--blue-text)', fontSize: 14, minHeight: 44 }} onClick={() => setResolving(g.id)}>
+              <button className="btn-small" onClick={() => setResolving(g.id)}>
                 补全
               </button>
             )}
@@ -106,23 +117,29 @@ function PendingCenter() {
         {failed.map((f) => (
           <div className="row" key={`f-${f.id}`}>
             <div className="row-main">
-              <div className="row-title" style={{ color: 'var(--red-text)' }}>解析失败（已重试 {f.retries} 次）</div>
+              <div className="row-title">解析失败（已重试 {f.retries} 次）</div>
               <div className="row-sub">{f.text}</div>
               <div className="row-sub">{f.reason}</div>
             </div>
-            <button style={{ color: 'var(--blue-text)', fontSize: 14, minHeight: 44 }} onClick={() => void retry(f.id)}>
+            <button className="btn-small" onClick={() => void retry(f.id)}>
               重试
             </button>
           </div>
         ))}
       </div>
-      {error && <div className="inline-error" role="alert">{error}</div>}
+      {error && (
+        <div className="inline-error" role="alert">
+          {error}
+        </div>
+      )}
     </>
   )
 }
 
-
 export function SettingsPage() {
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  const solid = useScrolledPast(titleRef)
+  const { confirm, dialog } = useConfirm()
   const [tryText, setTryText] = useState('')
   const [tryResult, setTryResult] = useState('')
   const [trying, setTrying] = useState(false)
@@ -141,40 +158,49 @@ export function SettingsPage() {
   }
 
   return (
-    <main className="page">
-      <h1 className="large-title">设置</h1>
-      <PendingCenter />
-      <RuntimeStatus />
-      <LlmSettings />
-      <WechatSettings />
-      <CategorySettings />
-      <RetentionSettings />
-      <h2 style={{ fontSize: 17, fontWeight: 600, margin: '6px 2px 10px' }}>解析试金石</h2>
-      <div className="group" style={{ padding: '12px 16px' }}>
-        <div className="field">
-          <div className="field-label">输入一句记账文本，查看解析裁决（不写库）</div>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <Input
-              value={tryText}
-              onChange={(e) => setTryText(e.target.value)}
-              placeholder="如：昨天买了双鞋 329，支付宝"
-            />
-            <button
-              className="primary-btn"
-              style={{ width: 'auto', padding: '0 20px', marginTop: 0 }}
-              disabled={trying || !tryText.trim()}
-              onClick={() => void runTry()}
-            >
-              {trying ? '…' : '解析'}
-            </button>
+    <div className="app">
+      <TopBar title="设置" solid={solid} />
+      <main className="page" id="main-content">
+        <h1 className="large-title" ref={titleRef}>
+          设置
+        </h1>
+        <PendingCenter />
+        <RuntimeStatus />
+        <LlmSettings />
+        <WechatSettings confirm={confirm} />
+        <CategorySettings confirm={confirm} />
+        <RetentionSettings />
+        <h2 className="section-title">解析试金石</h2>
+        <div className="group" style={{ padding: '12px 16px' }}>
+          <div className="field-row" style={{ padding: '8px 0' }}>
+            <span className="field-label">解析裁决</span>
+            <div className="field-value">
+              <Input
+                value={tryText}
+                onChange={(e) => setTryText(e.target.value)}
+                placeholder="如：昨天买了双鞋 329，支付宝"
+                aria-label="试金文本"
+              />
+            </div>
           </div>
+          <div className="row-sub" style={{ margin: '0 0 8px' }}>
+            输入一句记账文本，查看解析裁决（不写库）
+          </div>
+          <button className="btn-primary" style={{ width: '100%' }} disabled={trying || !tryText.trim()} onClick={() => void runTry()}>
+            {trying ? '解析中…' : '解析'}
+          </button>
+          {tryResult && (
+            <div role="status" className="note" style={{ padding: '8px 0 0', wordBreak: 'break-all' }}>
+              {tryResult}
+            </div>
+          )}
         </div>
-        {tryResult && <div role="status" className="note" style={{ padding: 0, wordBreak: 'break-all' }}>{tryResult}</div>}
-      </div>
-      <p className="note" style={{ marginBottom: 24 }}>
-        认证由反向代理负责；此页面无需登录。修改保存后立即生效。
-      </p>
-    </main>
+        <p className="note" style={{ marginBottom: 24 }}>
+          认证由反向代理负责；此页面无需登录。修改保存后立即生效。
+        </p>
+        {dialog}
+      </main>
+    </div>
   )
 }
 
@@ -211,15 +237,15 @@ function LlmSettings() {
   return (
     <>
       <SettingsGroup title="模型解析" keys={llmKeys} g={g} />
-      <div style={{ display: 'flex', gap: 10, margin: '-10px 2px 18px' }}>
-        <button
-          style={{ color: 'var(--blue-text)', fontSize: 15, minHeight: 44 }}
-          disabled={testing}
-          onClick={() => void runTest()}
-        >
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: -4, marginBottom: 8 }}>
+        <button className="btn-link" disabled={testing} onClick={() => void runTest()}>
           {testing ? '测试中…' : '测试连接'}
         </button>
-        {testResult && <span role="status" style={{ fontSize: 13, color: 'var(--label-secondary)', alignSelf: 'center' }}>{testResult}</span>}
+        {testResult && (
+          <span role="status" style={{ fontSize: 12, lineHeight: '16px', color: 'var(--on-surface-variant)' }}>
+            {testResult}
+          </span>
+        )}
       </div>
     </>
   )
@@ -250,14 +276,14 @@ function RuntimeStatus() {
   if (!st) return null
   const last = st.last_event_at ? new Date(st.last_event_at).toLocaleString('zh-CN') : '暂无'
   return (
-    <div className="group">
+    <div className="group" style={{ marginTop: 8 }}>
       <Row>
-        <span className="status-dot" style={{ background: st.wechat.connected ? 'var(--green)' : 'var(--label-tertiary)' }} />
+        <span className={`status-dot${st.wechat.connected ? ' ok' : ''}`} aria-hidden="true" />
         <div className="row-main">
           <div className="row-title">运行状态</div>
           <div className="row-sub">
-            最后收消息 {last} · 待处理事件 {st.pending_events} · 待发回执 {st.pending_replies}
-            {st.wechat.last_error ? ` · ${st.wechat.last_error}` : ''}
+            最后收消息 {last}，待处理事件 {st.pending_events}，待发回执 {st.pending_replies}
+            {st.wechat.last_error ? `，${st.wechat.last_error}` : ''}
           </div>
         </div>
       </Row>
@@ -266,7 +292,7 @@ function RuntimeStatus() {
 }
 
 // 微信渠道：扫码绑定 + 连接状态
-function WechatSettings() {
+function WechatSettings({ confirm }: { confirm: ReturnType<typeof useConfirm>['confirm'] }) {
   const [status, setStatus] = useState<{ connected: boolean; need_rescan: boolean; last_error: string } | null>(null)
   const [binding, setBinding] = useState(false)
   const [qrURL, setQrURL] = useState('')
@@ -275,6 +301,7 @@ function WechatSettings() {
   const [pinNeeded, setPinNeeded] = useState(false)
   const [pin, setPin] = useState('')
   const [error, setError] = useState('')
+  const qrUrlRef = useRef('')
 
   // 状态轮询：绑定中高频，平时低频
   useEffect(() => {
@@ -307,6 +334,16 @@ function WechatSettings() {
     }
   }, [binding])
 
+  // ObjectURL 生命周期：换码/关闭/卸载时释放，避免累积泄漏
+  function setQr(next: string) {
+    if (qrUrlRef.current) URL.revokeObjectURL(qrUrlRef.current)
+    qrUrlRef.current = next
+    setQrURL(next)
+  }
+  useEffect(() => () => {
+    if (qrUrlRef.current) URL.revokeObjectURL(qrUrlRef.current)
+  }, [])
+
   async function startBind() {
     setError('')
     setBindPhase('')
@@ -315,7 +352,7 @@ function WechatSettings() {
     setBinding(true)
     try {
       const blob = await api.wechatBindStart()
-      setQrURL(URL.createObjectURL(blob))
+      setQr(URL.createObjectURL(blob))
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
       setBinding(false)
@@ -334,18 +371,24 @@ function WechatSettings() {
   }
 
   function closeBind() {
-    setQrURL('')
+    setQr('')
     setBinding(false)
     setPinNeeded(false)
   }
 
   async function unbind() {
-    if (!window.confirm('解绑后微信收发将停止，需要重新扫码。确认解绑？')) return
+    const ok = await confirm({
+      title: '解绑微信？',
+      message: '解绑后微信收发将停止，需要重新扫码。',
+      confirmLabel: '解绑',
+      danger: true,
+    })
+    if (!ok) return
     try {
       await api.wechatUnbind()
       setStatus((s) => (s ? { ...s, connected: false, need_rescan: true } : s))
     } catch (e) {
-      window.alert(e instanceof Error ? e.message : String(e))
+      void confirm({ title: '解绑失败', message: e instanceof Error ? e.message : String(e), confirmLabel: '好', cancelLabel: null })
     }
   }
 
@@ -360,30 +403,32 @@ function WechatSettings() {
 
   return (
     <>
-      <h2 style={{ fontSize: 17, fontWeight: 600, margin: '6px 2px 10px' }}>微信渠道</h2>
+      <h2 className="section-title">微信渠道</h2>
       <div className="group">
         <Row>
-          <span className="status-dot" style={{ background: status?.connected ? 'var(--green)' : 'var(--label-tertiary)' }} />
+          <span className={`status-dot${status?.connected ? ' ok' : ''}`} aria-hidden="true" />
           <div className="row-main">
             <div className="row-title">{status?.connected ? '已连接' : '未连接'}</div>
             <div className="row-sub">
-              {status?.need_rescan
-                ? '会话已过期，请重新扫码'
-                : status?.last_error || '扫码绑定你的微信个人号（官方 Bot 通道）'}
+              {status?.need_rescan ? '会话已过期，请重新扫码' : status?.last_error || '扫码绑定你的微信个人号（官方 Bot 通道）'}
             </div>
           </div>
           {status?.connected ? (
-            <button className="danger" style={{ color: 'var(--red-text)', fontSize: 14, minHeight: 44 }} onClick={() => void unbind()}>
+            <button className="btn-small btn-small--danger" onClick={() => void unbind()}>
               解绑
             </button>
           ) : (
-            <button style={{ color: 'var(--blue-text)', fontSize: 15, minHeight: 44 }} onClick={() => void startBind()}>
+            <button className="btn-small" onClick={() => void startBind()}>
               扫码绑定
             </button>
           )}
         </Row>
       </div>
-      {error && <div className="inline-error" style={{ margin: '0 2px 12px' }}>{error}</div>}
+      {error && (
+        <div className="inline-error" role="alert">
+          {error}
+        </div>
+      )}
       {qrURL && (
         <div className="group" style={{ padding: 20, textAlign: 'center' }}>
           <img src={qrURL} alt="绑定二维码" style={{ width: 240, height: 240 }} />
@@ -404,12 +449,12 @@ function WechatSettings() {
                 value={pin}
                 onChange={(e) => setPin(e.target.value)}
               />
-              <button className="primary-btn" style={{ width: 'auto', padding: '0 18px', marginTop: 0 }} onClick={() => void submitPin()}>
+              <button className="btn-primary" style={{ width: 'auto', padding: '0 18px' }} onClick={() => void submitPin()}>
                 提交
               </button>
             </div>
           )}
-          <button style={{ color: 'var(--blue-text)', fontSize: 14, minHeight: 44, marginTop: 8 }} onClick={closeBind}>
+          <button className="btn-link" style={{ marginTop: 8 }} onClick={closeBind}>
             {binding ? '取消' : '关闭'}
           </button>
         </div>
@@ -451,16 +496,12 @@ function SettingsGroup({
 }) {
   return (
     <>
-      <h2 style={{ fontSize: 17, fontWeight: 600, margin: '6px 2px 10px' }}>{title}</h2>
-      <div className="group" style={{ padding: '12px 16px 4px' }}>
+      <h2 className="section-title">{title}</h2>
+      <div className="group">
         {keys.map(({ key, label }) => {
           const m = g.meta[key]
           return (
-            <div className="field" key={key}>
-              <div className="field-label">
-                {label}
-                {m?.secret && m.has_value ? '（已设置，留空保持不变）' : ''}
-              </div>
+            <FieldRow label={label} key={key}>
               {key === 'llm.effort' ? (
                 <Select value={g.values[key] || 'low'} onChange={(v) => g.setValue(key, v)} ariaLabel={label}>
                   <option value="off">off（关闭思考）</option>
@@ -472,25 +513,28 @@ function SettingsGroup({
                 <Input
                   value={g.values[key]}
                   onChange={(e) => g.setValue(key, e.target.value)}
-                  placeholder={m?.secret && m.has_value ? '••••' : ''}
+                  placeholder={m?.secret && m.has_value ? '••••' : '可选'}
+                  aria-label={label}
                   autoComplete="off"
                   inputMode={key.endsWith('_ms') || key.includes('days') ? 'numeric' : undefined}
                 />
               )}
-            </div>
+            </FieldRow>
           )
         })}
         {g.error && <div className="inline-error">{g.error}</div>}
-        <button className="primary-btn" disabled={g.saving} onClick={() => void g.save()} style={{ marginBottom: 12 }}>
-          {g.saving ? '保存中…' : g.saved ? '已保存 ✓' : '保存'}
-        </button>
+        <div className="form-footer" style={{ marginTop: 4 }}>
+          <button className="btn-link" disabled={g.saving} onClick={() => void g.save()}>
+            {g.saving ? '保存中…' : g.saved ? '已保存 ✓' : '保存修改'}
+          </button>
+        </div>
       </div>
       {note && <p className="note">{note}</p>}
     </>
   )
 }
 
-function CategorySettings() {
+function CategorySettings({ confirm }: { confirm: ReturnType<typeof useConfirm>['confirm'] }) {
   const [cats, setCats] = useState<Category[]>([])
   const [name, setName] = useState('')
   const [direction, setDirection] = useState<'expense' | 'income'>('expense')
@@ -522,60 +566,75 @@ function CategorySettings() {
       await api.updateCategory(c.id, { enabled: !c.enabled })
       await reload()
     } catch (e) {
-      window.alert(e instanceof Error ? e.message : String(e))
+      void confirm({ title: '操作失败', message: e instanceof Error ? e.message : String(e), confirmLabel: '好', cancelLabel: null })
     }
   }
 
   async function remove(c: Category) {
-    if (!window.confirm(`删除分类"${c.name}"？已使用的分类请改用停用。`)) return
+    const ok = await confirm({
+      title: `删除"${c.name}"？`,
+      message: '已使用的分类请改用停用。',
+      confirmLabel: '删除',
+      danger: true,
+    })
+    if (!ok) return
     try {
       await api.deleteCategory(c.id)
       await reload()
     } catch (e) {
-      window.alert(e instanceof Error ? e.message : String(e))
+      void confirm({ title: '删除失败', message: e instanceof Error ? e.message : String(e), confirmLabel: '好', cancelLabel: null })
     }
   }
 
   return (
     <>
-      <h2 style={{ fontSize: 17, fontWeight: 600, margin: '6px 2px 10px' }}>分类</h2>
+      <h2 className="section-title">分类</h2>
       <div className="group">
         {cats.map((c) => (
           <Row key={c.id}>
-            <span className="status-dot" style={{ background: c.enabled ? 'var(--green)' : 'var(--label-tertiary)' }} />
             <div className="row-main">
               <div className="row-title" style={{ opacity: c.enabled ? 1 : 0.45 }}>
                 {c.name}
               </div>
               <div className="row-sub">{c.direction === 'expense' ? '支出' : '收入'}</div>
             </div>
-            <button style={{ color: 'var(--blue-text)', fontSize: 14, minHeight: 44 }} onClick={() => void toggle(c)}>
-              {c.enabled ? '停用' : '启用'}
-            </button>
-            <button className="danger" style={{ color: 'var(--red-text)', fontSize: 14, minHeight: 44 }} onClick={() => void remove(c)}>
+            <Switch checked={c.enabled} onChange={() => void toggle(c)} label={`${c.enabled ? '停用' : '启用'}分类 ${c.name}`} />
+            <button className="btn-small btn-small--danger" style={{ marginLeft: 4 }} onClick={() => void remove(c)}>
               删除
             </button>
           </Row>
         ))}
       </div>
       <div className="group" style={{ padding: '12px 16px' }}>
-        <div className="field">
-          <div className="seg" role="tablist" aria-label="新分类方向">
-            <button className={direction === 'expense' ? 'active' : ''} onClick={() => setDirection('expense')}>
-              支出分类
-            </button>
-            <button className={direction === 'income' ? 'active' : ''} onClick={() => setDirection('income')}>
-              收入分类
-            </button>
+        <Seg
+          value={direction}
+          onChange={setDirection}
+          options={[
+            { value: 'expense', label: '支出分类' },
+            { value: 'income', label: '收入分类' },
+          ]}
+          ariaLabel="新分类方向"
+        />
+        <div className="field-row" style={{ padding: '12px 0 4px' }}>
+          <div className="field-value">
+            <Input
+              className="input input--plain"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="新分类名（1-20 字）"
+              aria-label="新分类名"
+              maxLength={20}
+            />
           </div>
         </div>
-        <div className="field" style={{ display: 'flex', gap: 8 }}>
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="新分类名（1-20 字）" maxLength={20} />
-          <button className="primary-btn" style={{ width: 'auto', padding: '0 20px', marginTop: 0 }} onClick={() => void add()}>
-            添加
-          </button>
-        </div>
-        {error && <div className="inline-error">{error}</div>}
+        <button className="btn-primary" style={{ width: '100%' }} onClick={() => void add()}>
+          添加分类
+        </button>
+        {error && (
+          <div className="inline-error" role="alert">
+            {error}
+          </div>
+        )}
       </div>
     </>
   )
