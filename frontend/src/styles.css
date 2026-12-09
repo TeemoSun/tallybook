@@ -444,11 +444,11 @@ a {
 
 /* ---------------- 月份条 ---------------- */
 
-/* 月份条：白色圆角控件（图1：‹ 2026 年 12 月 ›） */
+/* 月份条：白色圆角控件，月份控制整组居中（图1：‹ 2026 年 12 月 ›） */
 .month-strip {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   gap: var(--sp-2);
   padding: 4px var(--sp-2);
   margin-bottom: var(--panel-gap);

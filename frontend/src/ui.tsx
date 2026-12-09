@@ -328,7 +328,7 @@ export function MonthBar({
   currentMonth?: string
 }) {
   return (
-    <div role="group" aria-label="月份选择" style={{ display: 'flex', alignItems: 'center', gap: 4, width: '100%' }}>
+    <div role="group" aria-label="月份选择" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
       <button type="button" className="month-nav" aria-label="上一月" onClick={() => onMonth(shiftMonth(month, -1))}>
         <IconChevronLeft size={18} />
       </button>
