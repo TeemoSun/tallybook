@@ -6,8 +6,8 @@
 
 自托管**微信聊天记账系统**：手机微信给个人号 Bot（官方 iLink/ClawBot 通道）发一句自然语言入账，网页管理流水/月度概览/设置。单人单账本、仅 CNY。
 
-- **当前里程碑**：M0–M3 已完成并真机验收（微信发一句话入账回编号），M4（部署主机 部署）未开始。
-- **实施计划**：`docs/implementation-plan.md`（v1.3）是唯一权威规格——事务边界（§5）、微信渠道协议（§7）、安全边界（§13）都在里面，改架构前先读。
+- **当前里程碑**：M0–M3 已完成并真机验收（微信发一句话入账回编号）；CI/CD 已完成（push main 自动构建并发布多架构镜像到 ghcr）；M4（部署主机 部署 + 反向代理 路由）未开始。
+- **实施计划**：`docs/implementation-plan.md`（v1.3）是唯一权威规格——事务边界（§5）、微信渠道协议（§7）、安全边界（§13）、解析编排（§6.1，2026-12-09 修订）都在里面，改架构前先读。
 - **历史沿革**：QQ 渠道方案已废弃（v1.3，切微信 iLink），代码里不应再出现 `qq` 相关键/分支。
 
 ## 技术栈与目录
@@ -20,7 +20,7 @@ backend/     Go 1.27 单二进制（module github.com/TeemoSun/tallybook/backend
     settings/   运行时配置（settings 表；secret 打码；Clearable 哨兵 "-"）
     ledger/     账本领域服务（流水/分类/统计/CSV）——无 HTTP/渠道依赖
     tz/         业务时区 Asia/Shanghai（tzdata 编译进二进制）
-    parsing/    解析引擎：L1 意图/L2 本地金额日期/L3 模型（parsing/llm）
+    parsing/    解析引擎：L1 意图/L2 本地金额日期兜底/L3 模型优先（parsing/llm）
     channel/wechat/  iLink 协议客户端 + 扫码绑定状态机 + 收消息连接器
     inbox/      事件落库/幂等/worker/回执队列（事务 A–D，见计划 §5）
     webapi/     管理 API（net/http Go 1.22+ 方法路由）
@@ -63,7 +63,7 @@ make migrate-new NAME=x # 新建迁移文件模板
 ## 编码约定
 
 - **Go**：标准库优先；错误用 `%w` 包装、领域哨兵错误（`ledger.ErrNotFound` 等）配 `errors.Is` 判定；DB 方法带 `Context`；新增魔法数（退避秒数/超时）提成命名常量；日志只含事件编号/状态/耗时，**绝不打印 token/api_key/业务正文**。
-- **迁移**：只增不改——新迁移文件 `migrations/NNNN_*.sql` 顺序执行；改了迁移要同步 `db_test.go` 的 user_version 断言与种子计数。
+- **迁移**：只增不改——新迁移文件 `migrations/NNNN_*.sql` 顺序执行；改了迁移要同步 `db_test.go` 的 user_version 断言与种子计数；**动了分类种子**（增删改名）必须同步 `parsing.canonicalCategory` 白名单与提示词里的分类清单，否则模型给的分类落不进库。
 - **go:embed 顺序**：`web.go` embed `all:dist`，目录为空则编译失败——任何环境（CI/干净检出）都必须先跑 `pnpm build` 再 vet/test；`dist/.gitkeep` 已入库保底。
 - **前端**：零运行时依赖（无 react-query/ui 库）；异步请求必须带 stale 防护（慢响应不得覆盖新状态）与终态出口（轮询必须有停止条件）；`tokens.css` 的语义变量是唯一颜色来源，彩色小字用 `--blue-text/--red-text/--green-text` 变体（≥4.5:1）；触控目标 ≥44px；类型与后端 JSON 契约逐字段对齐（`types.ts`）。
 - **注释/错误文案**：面向用户的中文字符串（回执、校验错误）用中文；提交信息中文、一行说清"做什么+为什么"。
@@ -74,7 +74,7 @@ make migrate-new NAME=x # 新建迁移文件模板
 - 领域逻辑用表驱动测试（`ledger`/`parsing` 是范例）；渠道协议用 `httptest` 桩（`channel/wechat/bind_test.go` 是范例，能编排状态序列）。
 - inbox 的测试直接驱动 `processOne`/`drainReplies`（同步、无 sleep 竞态）。
 - 修 bug 必须附回归测试（先例：`TestWorkerVoidNoDeadlock`）。
-- 解析用例改动跑一遍 `scripts/model-probe.py`（需 `TALLY_BASE_URL/TALLY_API_KEY` 环境变量）做真模型回归。
+- 解析用例/提示词/编排改动必须跑真模型回归：`TALLY_BASE_URL/TALLY_API_KEY`（可选 `TALLY_MODEL`）环境变量下 `go test -run TestRealModelRegression -v ./internal/parsing/`（`realmodel_test.go`，含截图真实消息回归；无环境变量自动跳过，CI 不跑真模型）。`scripts/model-probe.py` 保留作提示词变体对比工具。
 
 ## 工作流
 
