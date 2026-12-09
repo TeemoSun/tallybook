@@ -9,38 +9,32 @@ import (
 
 // Intent 是本地意图识别的结果。
 //
-// 编排（2026-12-09 二次修订）：L1 只保留零歧义的硬指令（撤销/绑定）——那是命令
+// 编排（2026-12-09 二次修订）：L1 只保留撤销这一条零歧义硬指令——那是命令
 // 而非语义，进模型反而有误判风险。查询与纯金额补充的「说法千差万别」，本地正则
 // 不可靠（如「12月花了多少」带数字会被误判为记账），一律交 L3 模型裁决；
 // 本地启发式（matchReplyIntent/isQueryMonth）只作模型未配置/调用失败时的兜底。
+// 旧 D8 绑定码指令已删除：微信 ClawBot 是协议级一对一绑定（只有扫码人本人
+// 能给 Bot 发消息），网页扫码即完成身份建立，聊天内绑定无从发生。
 type IntentKind string
 
 const (
-	IntentVoid IntentKind = "void"  // 撤销 #128
-	IntentBind IntentKind = "bind"  // 绑定 123456
+	IntentVoid IntentKind = "void" // 撤销 #128
 	IntentUnknown IntentKind = "unknown" // 交给 L3/L2
 )
 
 type Intent struct {
 	Kind    IntentKind
 	Seq     int64  // void: #编号
-	Amount  string // bind: 6位绑定码
 	Text    string
 }
 
-var (
-	reVoid    = regexp.MustCompile(`^撤销\s*#?(\d+)`)
-	reVoidAlt = regexp.MustCompile(`^删掉\s*#?(\d+)|^取消\s*#?(\d+)`)
-	reBind    = regexp.MustCompile(`^绑定\s*([0-9]{6})\s*$`)
-)
+var reVoid    = regexp.MustCompile(`^撤销\s*#?(\d+)`)
+var reVoidAlt = regexp.MustCompile(`^删掉\s*#?(\d+)|^取消\s*#?(\d+)`)
 
 // MatchIntent 做 L1 硬指令识别。命中即返回，不命中返回 IntentUnknown（走 L3/L2）。
 func MatchIntent(text string) Intent {
 	s := strings.TrimSpace(text)
 
-	if m := reBind.FindStringSubmatch(s); m != nil {
-		return Intent{Kind: IntentBind, Amount: m[1], Text: s}
-	}
 	if m := reVoid.FindStringSubmatch(s); m != nil {
 		seq, _ := strconv.ParseInt(m[1], 10, 64)
 		return Intent{Kind: IntentVoid, Seq: seq, Text: s}

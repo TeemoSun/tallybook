@@ -129,8 +129,9 @@ func TestMatchIntent(t *testing.T) {
 		{"撤销128", IntentVoid, 128},
 		{"删掉 #12", IntentVoid, 12},
 		{"取消 #9", IntentVoid, 9},
-		{"绑定 654321", IntentBind, 0},
-		// 查询/纯金额不再走 L1 硬指令（2026-12-09 二次修订）：一律进 L3 模型
+		// 查询/纯金额/旧绑定码不再走 L1 硬指令（2026-12-09 二次修订）：
+		// 一律进 L3 模型；微信 ClawBot 一对一绑定，聊天内绑定无从发生
+		{"绑定 654321", IntentUnknown, 0},
 		{"本月花了多少", IntentUnknown, 0},
 		{"32", IntentUnknown, 0},
 		{"#D12 32", IntentUnknown, 0},

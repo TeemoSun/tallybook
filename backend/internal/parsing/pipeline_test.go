@@ -25,7 +25,6 @@ func TestPipelineLocalPaths(t *testing.T) {
 		// 模型未配置时的兜底：查询/纯金额走本地启发式
 		{"本月花了多少", "query"},
 		{"撤销 #128", "void"},
-		{"绑定 654321", "bind"},
 		{"32", "reply"},
 		{"#D12 32", "reply"},
 		{"午饭 28.5", "record"},

@@ -275,10 +275,6 @@ func (s *Store) handleEvent(ctx context.Context, eventID int64, text, sender, ct
 			}
 		}
 
-	case "bind":
-		// 单用户应用：扫码绑定即完成身份建立；私聊再发"绑定 xxx"提示无需绑定
-		commitReplyAndDone(tx, eventID, "本账本已通过网页扫码绑定，直接发记账消息即可。", now)
-
 	case "reply":
 		// 草稿金额补充：首版提示在网页补全（草稿补全走网页）
 		commitReplyAndDone(tx, eventID, "金额补充请在网页「待确认」卡片中完成，保持编号一致。", now)

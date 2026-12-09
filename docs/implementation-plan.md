@@ -64,7 +64,7 @@ flowchart TD
     QQ["手机 QQ 私聊"] -->|WS Gateway 出站连接| Channel["channel: 渠道适配\nqqbot(WS) / qqbot-webhook(备)"]
     Channel --> Inbox["inbox: 事件持久化与去重\n[事务A] INSERT OR IGNORE"]
     Inbox --> Worker["inbox: 单后台 worker\n[事务B] received→processing"]
-    Worker --> Parse["parsing: 解析编排\n硬指令(撤销/绑定)本地直判 → 其余一律云端模型(事务外) → 失败降级本地兜底"]
+    Worker --> Parse["parsing: 解析编排\n撤销硬指令本地直判 → 其余一律云端模型(事务外) → 失败降级本地兜底"]
     Parse --> Ledger["ledger: 账本服务\n网页与渠道共用同一套校验"]
     Parse -->|提交流水+状态+回执| Commit["[事务C] 单短事务原子提交"]
     Commit --> Reply["outbound_replies 回执队列\nworker [事务D] QQ发送(事务外)"]
@@ -262,7 +262,7 @@ QQ WS 收到 C2C_MESSAGE_CREATE
 
 | 层 | 职责 | 失败处理 |
 | --- | --- | --- |
-| L1 本地意图（确定性，无模型） | 仅零歧义硬指令：`撤销 #N`；`绑定 6位码`。查询与纯金额补充**不再走 L1**（2026-12-09 二次修订：说法千差万别，且「12月花了多少」带数字会被旧正则误判为记账） | 不命中 → L3/L2 |
+| L1 本地意图（确定性，无模型） | 仅零歧义硬指令：`撤销 #N`（含「删掉/取消 #N」）。查询、纯金额补充与旧绑定码指令**均不走 L1**（2026-12-09 二次修订：说法千差万别，且「12月花了多少」带数字会被旧正则误判为记账；微信 ClawBot 为协议级一对一绑定，网页扫码即完成身份建立，聊天内绑定无从发生，旧 D8 绑定码指令已删除） | 不命中 → L3/L2 |
 | L3 云端模型（glm-5.3-flash，`reasoning_effort=low`，可配置） | **所有消息一律先过 L3（2026-12-09 二次修订）**：结构化意图（record/plan/refund_or_transfer/out_of_scope/**query**/**reply**）/条目/证据/备注/澄清；query 的月份（含「上月/X月/今年几月」）与 reply 的草稿编号由模型语义理解后给出，后端只校验格式不猜；备注语义质量与分类由模型负责（提示词约束 note 风格、category_hint 限标准分类白名单，后端 `canonicalCategory` 二次收敛）；其真实裁决即为终审 | 超时/空/坏 JSON 重试 ≤2，仍失败 → 降级 L2 本地兜底 |
 | L2 本地金额与日期（兜底） | 仅在模型未配置或调用失败时执行：查询/纯金额走本地启发式（`isQueryMonth`/`matchReplyIntent`）；中文数字+小数+元角分；`一共` 合并；`两瓶…3元` 总价歧义检测；相对日期（含「刚刚/刚才」=今天）以 `sent_at` 锚定 Asia/Shanghai | 模型失败且本地可解析 → 正常入账；本地也无法解析 → pending_draft |
 

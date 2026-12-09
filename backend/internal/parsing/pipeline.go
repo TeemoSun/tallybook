@@ -45,18 +45,15 @@ type Pipeline struct {
 }
 
 // ParseMessage 是唯一入口。
-// 编排（2026-12-09 二次修订）：L1 只保留零歧义硬指令（撤销/绑定）；其余消息
-// ——包括查询与纯金额补充——一律先过 L3 模型裁决（说法千差万别，本地正则
-// 不可靠），模型不可用才降级 L2 本地兜底。金额证据复核与零误写不变。
+// 编排（2026-12-09 二次修订）：L1 只留撤销硬指令；其余消息——包括查询与
+// 纯金额补充——一律先过 L3 模型裁决（说法千差万别，本地正则不可靠），模型
+// 不可用才降级 L2 本地兜底。金额证据复核与零误写不变。
 func (p *Pipeline) ParseMessage(ctx context.Context, text string, now time.Time) (Draft, error) {
 	nt := nowText(now)
 
-	// L1：确定性硬指令
+	// L1：确定性硬指令（仅撤销；微信 ClawBot 一对一绑定，无聊天内绑定）
 	it := MatchIntent(text)
-	switch it.Kind {
-	case IntentBind:
-		return Draft{Kind: "bind", Amount: it.Amount, ReplyText: "收到绑定码"}, nil
-	case IntentVoid:
+	if it.Kind == IntentVoid {
 		return Draft{Kind: "void", Seq: it.Seq}, nil
 	}
 
