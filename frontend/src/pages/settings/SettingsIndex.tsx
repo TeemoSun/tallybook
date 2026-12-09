@@ -1,9 +1,11 @@
-// 设置目录：首页只负责找入口。手机单列；桌面左列微信记账、右列账本管理+系统。
+// 设置目录：三组纵向面板（微信记账 2 / 账本管理 2 / 系统 1）。
+// 桌面：左 176px 标题区（分区底）+ 右入口列（内容面）；手机：组标题在面板顶行。
 // 微信摘要取 GET /api/overview（首页仅请求入口摘要）。
 import { useEffect, useState } from 'react'
 import type { Nav } from '../../App'
 import { api } from '../../api'
 import type { Overview } from '../../types'
+import { Icon, ICON_ARROW_RIGHT } from '../../ui'
 import type { SettingsSub } from './SettingsPage'
 
 export const SETTINGS_ENTRIES: { sub: SettingsSub; name: string; summary: string; group: string }[] = [
@@ -14,7 +16,7 @@ export const SETTINGS_ENTRIES: { sub: SettingsSub; name: string; summary: string
   { sub: 'status', name: '运行状态', summary: '查看收消息时间与队列', group: '系统' },
 ]
 
-export function WechatSummary() {
+function WechatSummary() {
   const [ov, setOv] = useState<Overview | null>(null)
   const [state, setState] = useState<'loading' | 'ok' | 'error'>('loading')
   useEffect(() => {
@@ -36,7 +38,7 @@ export function WechatSummary() {
 
   if (state === 'loading') return <span className="entry-summary">正在读取</span>
   if (state === 'error' || !ov?.wechat) return <span className="entry-summary">状态暂不可用</span>
-  if (ov.wechat.need_rescan) return <span className="entry-summary">需要重新扫码</span>
+  if (ov.wechat.need_rescan) return <span className="entry-summary chip--warn">需要重新扫码</span>
   if (ov.wechat.connected) return <span className="entry-summary">已连接</span>
   return <span className="entry-summary">未连接</span>
 }
@@ -56,25 +58,20 @@ export function SettingsIndex({ nav }: { nav: Nav }) {
   ]
 
   return (
-    <div className="page page-narrow">
+    <div className="page">
       <div className="page-head">
         <h1 className="page-title" tabIndex={-1}>
           设置
         </h1>
       </div>
-      <div className="settings-grid">
+      <div className="settings-index">
         {groups.map((g) => (
-          <section key={g.title} aria-label={g.title}>
+          <section className="settings-group panel" key={g.title} aria-label={g.title}>
             <h2 className="settings-group-title">{g.title}</h2>
-            <div className="list-rows">
+            <div className="entry-list">
               {g.entries.map((entry) => (
-                <a
-                  key={entry.sub}
-                  className="entry-card"
-                  href={link(entry.sub)}
-                  onClick={onClick(link(entry.sub))}
-                >
-                  <span className="entry-main">
+                <a key={entry.sub} className="entry-card" href={link(entry.sub)} onClick={onClick(link(entry.sub))}>
+                  <span className="row-main">
                     <span className="entry-name">{entry.name}</span>
                     {entry.sub === 'wechat' ? (
                       <WechatSummary />
@@ -83,7 +80,7 @@ export function SettingsIndex({ nav }: { nav: Nav }) {
                     )}
                   </span>
                   <span className="entry-arrow" aria-hidden="true">
-                    ›
+                    <Icon d={ICON_ARROW_RIGHT} />
                   </span>
                 </a>
               ))}
@@ -95,7 +92,12 @@ export function SettingsIndex({ nav }: { nav: Nav }) {
   )
 }
 
-// 供详情页复用的区块标题 + 目录（桌面 192px 目录列，手机横向目录）
+/* ---------------- 详情布局 ---------------- */
+
+/**
+ * <1024px：返回设置 + 当前页标题（无横滚目录）。
+ * ≥1024px：192px 子目录面板 + 28px 列距 + 最大 640px 正文，顶边对齐。
+ */
 export function SettingsDetailLayout({
   title,
   active,
@@ -107,9 +109,6 @@ export function SettingsDetailLayout({
   nav: Nav
   children: React.ReactNode
 }) {
-  const back = () => {
-    nav.go('/settings')
-  }
   const onClick = (path: string) => (e: React.MouseEvent<HTMLAnchorElement>) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
     e.preventDefault()
@@ -118,19 +117,17 @@ export function SettingsDetailLayout({
   return (
     <div className="page">
       <div className="back-row">
-        <a className="back-link" href="#/settings" onClick={(e) => {
-          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
-          e.preventDefault()
-          back()
-        }}>
+        <a className="back-link" href="#/settings" onClick={onClick('#/settings')}>
           ‹ 返回设置
         </a>
       </div>
-      <h1 className="page-title" tabIndex={-1}>
-        {title}
-      </h1>
-      <div className="detail-layout" style={{ marginTop: 24 }}>
-        <nav className="toc" aria-label="设置目录">
+      <div className="page-head">
+        <h1 className="page-title" tabIndex={-1}>
+          {title}
+        </h1>
+      </div>
+      <div className="detail-layout">
+        <nav className="toc panel" aria-label="设置目录">
           {SETTINGS_ENTRIES.map((entry) => (
             <a
               key={entry.sub}
@@ -146,5 +143,28 @@ export function SettingsDetailLayout({
         <div className="detail-content">{children}</div>
       </div>
     </div>
+  )
+}
+
+/** 面板：标题栏（分区底）+ 内容 */
+export function SettingsPanel({
+  title,
+  side,
+  children,
+  label,
+}: {
+  title: string
+  side?: React.ReactNode
+  children: React.ReactNode
+  label?: string
+}) {
+  return (
+    <section className="panel" aria-label={label ?? title}>
+      <div className="panel-head">
+        <h2 className="panel-title">{title}</h2>
+        {side && <div className="panel-head-side">{side}</div>}
+      </div>
+      <div className="panel-body">{children}</div>
+    </section>
   )
 }

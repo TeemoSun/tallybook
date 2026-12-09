@@ -1,11 +1,11 @@
-// 月度概览：首屏回答"这个月结余多少、收支各多少、占比最大的分类是什么"。
-// 分类条以同方向总额为分母（真实占比）；月结横带与流水共用视觉。
+// 月度概览：页头（导出 CSV）→ 月结面板（复用流水同款）→ 支出/收入分类面板。
+// 分类条以同方向总额为分母的真实占比；1280px 双列并排，390px 纵排。
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { monthOf, todayStr } from '../lib/date'
-import { centsToYuan } from '../lib/money'
+import { fmtCents } from '../lib/money'
 import type { Breakdown, MonthStats } from '../types'
-import { BalanceBand, EmptyState, ErrorBlock, MonthNav, SkeletonLine } from '../ui'
+import { BalanceBand, EmptyState, ErrorBlock, HeaderDownloadLink, PageHeader, SkeletonLine } from '../ui'
 
 function pctText(amount: number, total: number): string {
   if (total <= 0) return ''
@@ -25,14 +25,14 @@ function BarList({ items, emptyText }: { items: Breakdown[]; emptyText: string }
           <li className="bar-row" key={b.category_id ?? 'none'}>
             <div className="bar-line-1">
               <span className="bar-name">{b.category_name}</span>
-              <span className="bar-figure num">{centsToYuan(b.amount_cents)}</span>
+              <span className="bar-figure num">{fmtCents(b.amount_cents)}</span>
             </div>
             <div
               className="bar-track"
               role="img"
-              aria-label={`${b.category_name} ${centsToYuan(b.amount_cents)} 元，占 ${pctText(b.amount_cents, total)}`}
+              aria-label={`${b.category_name} ${fmtCents(b.amount_cents)}，占 ${pctText(b.amount_cents, total) || '0%'}`}
             >
-              {ratio > 0 && <div className="bar-fill" style={{ width: `${Math.max(2, ratio * 100)}%` }} />}
+              {ratio > 0 && <div className="bar-fill" style={{ width: `${ratio * 100}%` }} />}
             </div>
             <div className="bar-line-2">
               <span>{b.count} 笔</span>
@@ -45,9 +45,38 @@ function BarList({ items, emptyText }: { items: Breakdown[]; emptyText: string }
   )
 }
 
+function BreakdownPanel({
+  title,
+  items,
+  emptyText,
+  loading,
+}: {
+  title: string
+  items: Breakdown[] | null
+  emptyText: string
+  loading: boolean
+}) {
+  return (
+    <section className="panel" aria-label={title}>
+      <div className="panel-head">
+        <h2 className="panel-title">{title}</h2>
+      </div>
+      {loading ? (
+        <div style={{ padding: 'var(--panel-pad)' }} aria-hidden="true">
+          <SkeletonLine w={180} h={18} />
+          <div style={{ height: 12 }} />
+          <SkeletonLine w={140} h={18} />
+        </div>
+      ) : items ? (
+        <BarList items={items} emptyText={emptyText} />
+      ) : null}
+    </section>
+  )
+}
+
 export function OverviewPage({ month, onMonth }: { month: string; onMonth: (m: string) => void }) {
   const [stats, setStats] = useState<MonthStats | null>(null)
-  const [statsMonth, setStatsMonth] = useState<string | null>(null) // 旧数字的归属月
+  const [statsMonth, setStatsMonth] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [tick, setTick] = useState(0)
@@ -66,7 +95,7 @@ export function OverviewPage({ month, onMonth }: { month: string; onMonth: (m: s
         setStatsMonth(month)
       })
       .catch((e) => {
-        if (!staleReq) setError(e instanceof Error ? e.message : String(e)) // 同月刷新失败：显示错误并保留旧数字
+        if (!staleReq) setError(e instanceof Error ? e.message : String(e))
       })
       .finally(() => {
         if (!staleReq) setLoading(false)
@@ -81,71 +110,44 @@ export function OverviewPage({ month, onMonth }: { month: string; onMonth: (m: s
 
   return (
     <div className="page">
-      <div className="page-head">
-        <h1 className="page-title" tabIndex={-1}>
-          月度概览
-        </h1>
-        <a
-          className="btn btn--outline"
-          href={api.exportCsvUrl(month)}
-          download={`tallybook-${month}.csv`}
-          aria-label={`导出 ${month.replace('-', ' 年 ')} 的 CSV`}
-        >
-          导出 CSV
-        </a>
-      </div>
+      <PageHeader
+        title="月度概览"
+        action={<HeaderDownloadLink label="导出 CSV" href={api.exportCsvUrl(month)} title={`下载 ${month} 流水 CSV`} />}
+      />
 
-      <MonthNav month={month} onMonth={onMonth} currentMonth={currentMonth} />
-
-      {loading && !shown && (
-        <div aria-hidden="true">
-          <div className="balance-band">
-            <SkeletonLine w={140} h={36} />
-            <SkeletonLine w={90} h={20} />
-            <SkeletonLine w={90} h={20} />
-          </div>
-          <SkeletonLine w={220} h={18} />
-          <div style={{ height: 24 }} />
-          <SkeletonLine w={180} h={18} />
-        </div>
-      )}
+      <BalanceBand
+        month={month}
+        onMonth={onMonth}
+        currentMonth={currentMonth}
+        income={shown ? shown.income_cents : null}
+        expense={shown ? shown.expense_cents : null}
+        balance={shown ? shown.balance_cents : null}
+        loading={loading || (error !== '' && shown != null)}
+        stale={error !== '' && shown != null}
+        tint
+      />
 
       {error && shown && (
-        <div className="error-block" role="alert">
-          <span>更新失败，显示上次结果（{statsMonth}）。</span>
-          <button type="button" className="link-btn" onClick={() => setTick((t) => t + 1)}>
-            重试
-          </button>
+        <div className="panel panel-gap">
+          <ErrorBlock message={`更新失败，显示上次结果（${statsMonth}）。`} onRetry={() => setTick((t) => t + 1)} flat />
         </div>
       )}
-      {error && !shown && <ErrorBlock message={`概览读取失败：${error}`} onRetry={() => setTick((t) => t + 1)} />}
 
-      {loading && shown && (
-        <p className="load-note" role="status">
-          正在刷新 {month.replace('-', ' 年 ')} 的数字…
-        </p>
-      )}
-
-      {shown && (
-        <>
-          <BalanceBand income={shown.income_cents} expense={shown.expense_cents} balance={shown.balance_cents} />
-
-          <div className="breakdown-grid">
-            <section aria-labelledby="ov-expense">
-              <h2 className="section-title" id="ov-expense">
-                支出分类
-              </h2>
-              <BarList items={shown.expense_breakdown ?? []} emptyText="本月暂无支出" />
-            </section>
-            <section aria-labelledby="ov-income">
-              <h2 className="section-title" id="ov-income">
-                收入分类
-              </h2>
-              <BarList items={shown.income_breakdown ?? []} emptyText="本月暂无收入" />
-            </section>
-          </div>
-        </>
-      )}
+      {/* 支出/收入分类面板：1280px 等宽并排（列距 28），手机与中屏纵排 */}
+      <div className="breakdown-grid panel-gap">
+        <BreakdownPanel
+          title="支出分类"
+          items={shown ? (shown.expense_breakdown ?? []) : null}
+          emptyText="本月暂无支出"
+          loading={!shown}
+        />
+        <BreakdownPanel
+          title="收入分类"
+          items={shown ? (shown.income_breakdown ?? []) : null}
+          emptyText="本月暂无收入"
+          loading={!shown}
+        />
+      </div>
     </div>
   )
 }

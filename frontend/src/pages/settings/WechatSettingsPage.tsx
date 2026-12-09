@@ -1,23 +1,22 @@
-// 微信连接：状态置顶 → 扫码绑定区（页内展开）→ 解绑（已连接时页尾独立操作区）。
+// 微信连接：① 连接状态面板 ② 扫码绑定面板（页内展开）③ 解绑微信独立操作区。
 // 绑定节奏：取码成功后短轮询（约 1.5s）；confirmed 后 15 秒内未连通转手动刷新。
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Nav } from '../../App'
 import { api } from '../../api'
 import { beijingStamp } from '../../lib/date'
 import type { BindStatus, Overview } from '../../types'
-import { useConfirm, usePolling, type ConfirmFn } from '../../ui'
-import { SettingsDetailLayout } from './SettingsIndex'
+import { ErrorBlock, useConfirm, usePolling, type ConfirmFn } from '../../ui'
+import { SettingsDetailLayout, SettingsPanel } from './SettingsIndex'
 
 type ConnState = 'loading' | 'error' | Overview
 
-function statusSummary(st: Overview | null): { label: string; cls: string } {
+function statusChip(st: Overview | null): { label: string; cls: string } {
   if (!st?.wechat) return { label: '未连接', cls: 'chip' }
   if (st.wechat.need_rescan) return { label: '需要重新扫码', cls: 'chip chip--warn' }
-  if (st.wechat.connected) return { label: '已连接', cls: 'chip chip--ok' }
+  if (st.wechat.connected) return { label: '已连接', cls: 'chip' }
   return { label: '未连接', cls: 'chip' }
 }
 
-// 绑定阶段文案（§3.2）
 function phaseText(phase: string, reason?: string): string {
   switch (phase) {
     case 'waiting_scan':
@@ -38,9 +37,10 @@ function phaseText(phase: string, reason?: string): string {
 }
 
 export function WechatSettingsPage({ nav }: { nav: Nav }) {
-  const { confirm, dialog } = useConfirm()
+  const { confirm } = useConfirm()
   const confirmRef = useRef<ConfirmFn>(confirm)
   confirmRef.current = confirm
+
   const [ov, setOv] = useState<Overview | null>(null)
   const [state, setState] = useState<ConnState>('loading')
   const [tick, setTick] = useState(0)
@@ -59,7 +59,6 @@ export function WechatSettingsPage({ nav }: { nav: Nav }) {
   const qrUrlRef = useRef('')
   const bindSessionRef = useRef(false)
 
-  // 状态读取：详情页可见时约每 10 秒；扫码期间切到绑定节奏
   const refreshStatus = useCallback(async () => {
     try {
       const o = await api.overview()
@@ -76,7 +75,6 @@ export function WechatSettingsPage({ nav }: { nav: Nav }) {
 
   usePolling(refreshStatus, 10000, !bindOpen)
 
-  // ObjectURL 生命周期：换码/关闭/卸载时释放
   const setQr = useCallback((next: string) => {
     if (qrUrlRef.current) URL.revokeObjectURL(qrUrlRef.current)
     qrUrlRef.current = next
@@ -89,7 +87,7 @@ export function WechatSettingsPage({ nav }: { nav: Nav }) {
     [],
   )
 
-  // 绑定快轮询：串行，响应后约 1.5 秒再发下一次
+  // 绑定快轮询：串行，响应后约 1.5 秒再发下一次；终态停止
   usePolling(
     useCallback(async () => {
       try {
@@ -98,7 +96,6 @@ export function WechatSettingsPage({ nav }: { nav: Nav }) {
         setBindPhase(st.phase)
         setBindReason(st.reason ?? '')
         if (st.phase === 'confirmed') {
-          // 继续检查是否已连通；15 秒仍未连通转手动刷新
           setPostConfirmWait(true)
           const deadline = Date.now() + 15000
           const check = async () => {
@@ -128,7 +125,6 @@ export function WechatSettingsPage({ nav }: { nav: Nav }) {
           void check()
         }
         if (st.phase === 'failed' || st.phase === 'expired') {
-          // 服务端明确报告失败/过期：撤下旧二维码，停在失败/过期区
           bindSessionRef.current = false
           setQr('')
         }
@@ -141,7 +137,7 @@ export function WechatSettingsPage({ nav }: { nav: Nav }) {
   )
 
   async function fetchQr() {
-    if (fetchingQr) return // 取码请求进行时禁用重复操作
+    if (fetchingQr) return
     setFetchingQr(true)
     setBindError('')
     setPinErr('')
@@ -202,21 +198,21 @@ export function WechatSettingsPage({ nav }: { nav: Nav }) {
     if (!ok) return
     try {
       await api.wechatUnbind()
-      setTick((t) => t + 1) // 操作成功后重新读取实际连接状态
+      setTick((t) => t + 1)
     } catch {
-      setTick((t) => t + 1) // 失败同样以重读结果为准，页内显示实际状态
+      setTick((t) => t + 1) // 失败同样以重读结果为准
     }
   }
 
-  const summary = statusSummary(state === 'error' ? null : ov)
+  const chip = statusChip(state === 'error' ? null : ov)
   const connected = state !== 'loading' && state !== 'error' && (state.wechat?.connected ?? false)
   const needRescan = state !== 'loading' && state !== 'error' && (state.wechat?.need_rescan ?? false)
   const lastEvent = state !== 'loading' && state !== 'error' ? state.last_event_at : null
 
   return (
     <SettingsDetailLayout title="微信连接" active="wechat" nav={nav}>
-      {/* 1. 连接状态置顶 */}
-      <section className="form-card" aria-label="连接状态">
+      {/* ① 连接状态 */}
+      <SettingsPanel title="连接状态">
         {state === 'loading' ? (
           <p className="form-status">正在读取…</p>
         ) : state === 'error' ? (
@@ -230,15 +226,17 @@ export function WechatSettingsPage({ nav }: { nav: Nav }) {
           </>
         ) : (
           <>
-            <p>
-              <span className={`chip ${summary.cls}`}>{summary.label}</span>
+            <p style={{ margin: 0 }}>
+              <span className={`chip ${chip.cls}`}>{chip.label}</span>
             </p>
-            {connected && (
-              <p className="form-status">最后收消息：{beijingStamp(lastEvent) || '尚未收到微信消息'}</p>
-            )}
-            {!connected && !needRescan && <p className="form-status">尚未收到微信消息</p>}
-            {needRescan && <p className="form-status">会话已过期，请重新扫码绑定。</p>}
-            <div className="form-actions form-actions--start">
+            <p className="form-status" style={{ marginBottom: 0 }}>
+              {connected
+                ? `最后收消息：${beijingStamp(lastEvent) || '尚未收到微信消息'}`
+                : needRescan
+                  ? '会话已过期，请重新扫码绑定。'
+                  : '尚未收到微信消息'}
+            </p>
+            <div className="form-actions form-actions--start" style={{ marginBottom: 0 }}>
               {!connected && (
                 <button type="button" className="btn btn--primary" onClick={() => void fetchQr()}>
                   {needRescan ? '重新扫码' : '扫码绑定'}
@@ -250,12 +248,11 @@ export function WechatSettingsPage({ nav }: { nav: Nav }) {
             </div>
           </>
         )}
-      </section>
+      </SettingsPanel>
 
-      {/* 2. 扫码绑定区（页内展开） */}
+      {/* ② 扫码绑定（页内展开） */}
       {bindOpen && (
-        <section className="form-card" aria-label="扫码绑定">
-          <h2 className="form-title">扫码绑定</h2>
+        <SettingsPanel title="扫码绑定">
           <div className="qr-area">
             {qrURL && bindPhase !== 'failed' && bindPhase !== 'expired' && (
               <img className="qr-img" src={qrURL} alt="微信绑定二维码" />
@@ -274,7 +271,7 @@ export function WechatSettingsPage({ nav }: { nav: Nav }) {
               <p className="qr-hint">原因：{bindReason}</p>
             )}
           </div>
-          <p className="qr-hint" style={{ marginBottom: 12 }}>
+          <p className="qr-hint" style={{ textAlign: 'left', margin: '0 0 12px' }}>
             打开手机微信扫一扫；扫码后在微信里确认登录。二维码约 10 分钟内有效，过期请重新获取。
           </p>
           {bindPhase === 'need_verifycode' && (
@@ -299,7 +296,7 @@ export function WechatSettingsPage({ nav }: { nav: Nav }) {
                   setPinErr('')
                 }}
               />
-              <button type="submit" className="btn btn--primary">
+              <button type="submit" className="btn btn--primary" style={{ minWidth: 0 }}>
                 提交
               </button>
             </form>
@@ -320,11 +317,11 @@ export function WechatSettingsPage({ nav }: { nav: Nav }) {
             </p>
           )}
           {postConfirmTimeout && (
-            <div className="callout callout--warn" role="alert">
+            <div className="callout callout--warn" role="alert" style={{ marginBottom: 0 }}>
               扫码已确认，但 15 秒内未检测到连接。可刷新状态或查看运行状态诊断。
             </div>
           )}
-          <div className="form-actions form-actions--start">
+          <div className="form-actions form-actions--start" style={{ marginBottom: 0 }}>
             <button type="button" className="btn btn--outline" disabled={fetchingQr} onClick={() => void fetchQr()}>
               {fetchingQr ? '正在获取…' : '重新获取二维码'}
             </button>
@@ -332,27 +329,25 @@ export function WechatSettingsPage({ nav }: { nav: Nav }) {
               关闭扫码界面
             </button>
           </div>
-        </section>
+        </SettingsPanel>
       )}
       {bindError && (
-        <div className="error-block" role="alert">
-          取码失败：{bindError}
+        <div className="panel">
+          <ErrorBlock message={`取码失败：${bindError}`} onRetry={() => void fetchQr()} flat />
         </div>
       )}
 
-      {/* 3. 已连接：解绑放页尾独立操作区 */}
+      {/* ③ 解绑微信：独立操作区 */}
       {connected && (
-        <section className="form-card" aria-label="解绑微信">
-          <h2 className="form-title">解绑微信</h2>
-          <p className="form-status" style={{ marginBottom: 12 }}>
+        <SettingsPanel title="解绑微信">
+          <p className="form-status" style={{ marginTop: 0 }}>
             解绑后微信收发消息停止，账本流水不受影响。重新扫码即可恢复。
           </p>
-          <button type="button" className="btn btn--outline btn--danger" onClick={() => void unbind()}>
+          <button type="button" className="link-btn link-btn--danger" onClick={() => void unbind()}>
             解绑微信
           </button>
-        </section>
+        </SettingsPanel>
       )}
-      {dialog}
     </SettingsDetailLayout>
   )
 }

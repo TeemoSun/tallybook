@@ -1,7 +1,60 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
-import { centsToYuan } from './lib/money'
+import { fmtCents, fmtSigned } from './lib/money'
 import { monthLabel, shiftMonth } from './lib/date'
 import type { Direction } from './types'
+
+/* ---------------- 图标（16px 线条，装饰性 aria-hidden） ---------------- */
+
+export function Icon({ d, label }: { d: string; label?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden={label ? undefined : true} role={label ? 'img' : undefined} aria-label={label} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d={d} />
+    </svg>
+  )
+}
+
+export const ICON_PLUS = 'M12 5v14M5 12h14'
+export const ICON_DOWNLOAD = 'M12 4v11M6 11l6 6 6-6M5 20h14'
+export const ICON_LEFT = 'M14 6l-6 6 6 6'
+export const ICON_RIGHT = 'M10 6l6 6-6 6'
+export const ICON_ARROW_RIGHT = 'M5 12h14M13 6l6 6-6 6'
+
+/* ---------------- 页头（两页同一套规格） ---------------- */
+
+/**
+ * 左栏唯一 h1（手机 28/36、桌面 32/40，700），右栏单个页头动作。
+ * 两列 Grid、align-items:center、列距 12px、最小高 44px——标题与按钮共用中线。
+ */
+export function PageHeader({ title, action }: { title: string; action?: ReactNode }) {
+  return (
+    <div className="page-head">
+      <h1 className="page-title" tabIndex={-1}>
+        {title}
+      </h1>
+      {action}
+    </div>
+  )
+}
+
+/** 页头主操作：填充按钮 + 左侧 16px 加号（112×44 常规尺寸） */
+export function HeaderPrimaryButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button type="button" className="btn btn--primary btn--head" onClick={onClick}>
+      <Icon d={ICON_PLUS} />
+      {label}
+    </button>
+  )
+}
+
+/** 页头次操作：描边下载链接 + 左侧 16px 下载图标（112×44 常规尺寸） */
+export function HeaderDownloadLink({ label, href, title }: { label: string; href: string; title?: string }) {
+  return (
+    <a className="btn btn--outline btn--head" href={href} download title={title}>
+      <Icon d={ICON_DOWNLOAD} />
+      {label}
+    </a>
+  )
+}
 
 /* ---------------- 确认框（原生 dialog；Esc 归顶层） ---------------- */
 
@@ -13,13 +66,12 @@ export interface ConfirmOptions {
   danger?: boolean
 }
 
+export type ConfirmFn = (opts: ConfirmOptions) => Promise<boolean>
+
 interface ConfirmState extends ConfirmOptions {
   resolve: (v: boolean) => void
 }
 
-export type ConfirmFn = (opts: ConfirmOptions) => Promise<boolean>
-
-// 用法：const { confirm, dialog } = useConfirm()；dialog 渲染在页面根部。
 export function useConfirm(): { confirm: ConfirmFn; dialog: ReactNode } {
   const [state, setState] = useState<ConfirmState | null>(null)
   const ref = useRef<HTMLDialogElement>(null)
@@ -51,7 +103,6 @@ export function useConfirm(): { confirm: ConfirmFn; dialog: ReactNode } {
       className="overlay-dialog confirm-dialog"
       aria-label={state?.title}
       onCancel={(e) => {
-        // Esc /系统关闭：一律视为取消（顶层 dialog 才会收到 cancel）
         e.preventDefault()
         settle(false)
       }}
@@ -63,12 +114,7 @@ export function useConfirm(): { confirm: ConfirmFn; dialog: ReactNode } {
           {state.message && <p className="confirm-message">{state.message}</p>}
           <div className="confirm-actions">
             {state.cancelLabel !== null && (
-              <button
-                type="button"
-                className="btn btn--outline"
-                autoFocus={state.danger === true}
-                onClick={() => settle(false)}
-              >
+              <button type="button" className="btn btn--outline" autoFocus={state.danger === true} onClick={() => settle(false)}>
                 {state.cancelLabel ?? '取消'}
               </button>
             )}
@@ -90,7 +136,6 @@ export function useConfirm(): { confirm: ConfirmFn; dialog: ReactNode } {
 
 /* ---------------- 编辑面板（原生 dialog；桌面居中卡片 / 手机全屏） ---------------- */
 
-// 关闭动作（Esc/点背景/取消按钮）统一走 onCloseAttempt，由调用方实现未保存守卫。
 export function EditPanel({
   open,
   title,
@@ -116,13 +161,11 @@ export function EditPanel({
     if (!el) return
     if (open && !el.open) {
       el.showModal()
-      // 先聚焦面板标题，避免手机上键盘直接弹出盖住金额区
       titleRef.current?.focus()
     }
     if (!open && el.open) el.close()
   }, [open])
 
-  // 浏览器刷新/关闭前的最后一道守卫（应用内交互守卫在调用方）
   useEffect(() => {
     if (!open || !dirty) return
     const h = (e: BeforeUnloadEvent) => {
@@ -142,7 +185,6 @@ export function EditPanel({
         attemptRef.current()
       }}
       onClick={(e) => {
-        // 点击背景（dialog 自身）请求关闭
         if (e.target === ref.current) attemptRef.current()
       }}
     >
@@ -157,7 +199,7 @@ export function EditPanel({
   )
 }
 
-/* ---------------- 表单字段（标签置顶、错误就近） ---------------- */
+/* ---------------- 表单字段 ---------------- */
 
 export function fieldDescId(inputId: string): string {
   return `${inputId}-desc`
@@ -247,87 +289,119 @@ export function Seg<T extends string>({
   )
 }
 
-/* ---------------- 月份控件 ---------------- */
+/* ---------------- 月份控制（月结面板第一段） ---------------- */
 
-export function MonthNav({
+export function MonthBar({
   month,
   onMonth,
   currentMonth,
-  children,
 }: {
   month: string
   onMonth: (m: string) => void
   currentMonth?: string
-  children?: ReactNode
 }) {
   return (
-    <div className="toolbar" role="group" aria-label="月份选择">
+    <div role="group" aria-label="月份选择" style={{ display: 'flex', alignItems: 'center', gap: 4, width: '100%' }}>
       <button type="button" className="month-nav" aria-label="上一月" onClick={() => onMonth(shiftMonth(month, -1))}>
-        ‹
+        <Icon d={ICON_LEFT} />
       </button>
       <span className="month-label num">{monthLabel(month)}</span>
       <button type="button" className="month-nav" aria-label="下一月" onClick={() => onMonth(shiftMonth(month, 1))}>
-        ›
+        <Icon d={ICON_RIGHT} />
       </button>
       {currentMonth && month !== currentMonth && (
         <button type="button" className="link-btn month-jump" onClick={() => onMonth(currentMonth)}>
           回本月
         </button>
       )}
-      {children}
     </div>
   )
 }
 
-/* ---------------- 月结横带 ---------------- */
+/* ---------------- 月结面板（流水与概览共用） ---------------- */
 
+/**
+ * 手机：月份一行 → 结余一行（1px 内线分开）→ 两格收支。
+ * 桌面（≥600px）：月份 + 结余 + 收入 + 支出 四段横排（段间 1px 细线），数字底部同线。
+ */
 export function BalanceBand({
   income,
   expense,
   balance,
   note,
+  month,
+  onMonth,
+  currentMonth,
+  loading,
+  stale,
+  tint,
 }: {
-  income: number
-  expense: number
-  balance: number
+  income: number | null
+  expense: number | null
+  balance: number | null
   note?: string
+  month: string
+  onMonth: (m: string) => void
+  currentMonth?: string
+  loading?: boolean
+  stale?: boolean
+  /** 概览月结用浅蓝底；流水为白底 */
+  tint?: boolean
 }) {
   return (
-    <section className="balance-band" aria-label="本月结余">
-      <div className="balance-main">
-        <span className="balance-label">本月结余{note ? `（${note}）` : ''}</span>
-        <span className={`balance-figure num${balance < 0 ? ' balance-neg' : ''}`}>
-          {balance < 0 && <span className="dir-sign">−</span>}
-          <span className="unit">¥</span>
-          {centsToYuan(Math.abs(balance))}
-        </span>
-      </div>
-      <div className="side-figures">
-        <div className="side-figure">
-          <span className="balance-label">收入</span>
-          <span className="figure num figure-income">+{centsToYuan(income)}</span>
+    <section className={`panel${tint ? ' statement--tint' : ''}`} aria-label="月结">
+      <div className="statement-grid">
+        <div className="statement-cell statement-cell--month">
+          <MonthBar month={month} onMonth={onMonth} currentMonth={currentMonth} />
         </div>
-        <div className="side-figure">
-          <span className="balance-label">支出</span>
-          <span className="figure num amount-neg">−{centsToYuan(expense)}</span>
+        <div className="statement-cell statement-cell--balance">
+          <span className="statement-label">
+            月度结余{note ? `（${note}）` : ''}
+          </span>
+          {balance == null ? (
+            <SkeletonLine w={140} h={30} />
+          ) : (
+            <span className="statement-figure statement-figure--main num">{fmtCents(balance)}</span>
+          )}
+        </div>
+        <div className="statement-grid--sides">
+          <div className="statement-cell">
+            <span className="statement-label">收入</span>
+            {income == null ? (
+              <SkeletonLine w={90} h={20} />
+            ) : (
+              <span className="statement-figure statement-figure--side num">{fmtCents(income)}</span>
+            )}
+          </div>
+          <div className="statement-cell">
+            <span className="statement-label">支出</span>
+            {expense == null ? (
+              <SkeletonLine w={90} h={20} />
+            ) : (
+              <span className="statement-figure statement-figure--side num">{fmtCents(expense)}</span>
+            )}
+          </div>
         </div>
       </div>
+      {loading && (
+        <p className="load-note" role="status" style={{ margin: 0, padding: '0 var(--panel-pad) 12px' }}>
+          正在读取…
+        </p>
+      )}
+      {stale && (
+        <p className="load-note" role="status" style={{ margin: 0, padding: '0 var(--panel-pad) 12px', color: 'var(--warning-text)' }}>
+          更新失败，显示上次结果
+        </p>
+      )}
     </section>
   )
 }
 
 /* ---------------- 金额 ---------------- */
 
+/** 方向型金额：收入 "+¥8,800.00"、支出 "−¥28.50"；符号与数字同字号同基线 */
 export function Amount({ cents, direction }: { cents: number; direction: Direction }) {
-  const cls = direction === 'income' ? 'amount-pos' : 'amount-neg'
-  const sign = direction === 'income' ? '+' : '−'
-  return (
-    <span className={`num ${cls}`}>
-      <span className="dir-sign">{sign}</span>
-      <span className="unit-cny">¥</span>
-      {centsToYuan(cents)}
-    </span>
-  )
+  return <span className="num">{fmtSigned(cents, direction)}</span>
 }
 
 /* ---------------- 反馈态 ---------------- */
@@ -354,9 +428,9 @@ export function EmptyState({ title, hint, action }: { title: string; hint?: Reac
   )
 }
 
-export function ErrorBlock({ message, onRetry }: { message: string; onRetry?: () => void }) {
+export function ErrorBlock({ message, onRetry, flat }: { message: string; onRetry?: () => void; flat?: boolean }) {
   return (
-    <div className="error-block" role="alert">
+    <div className={`error-block${flat ? ' error-block--panel' : ''}`} role="alert">
       <span>{message}</span>
       {onRetry && (
         <button type="button" className="link-btn" onClick={onRetry}>

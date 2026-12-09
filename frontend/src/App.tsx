@@ -36,6 +36,16 @@ function parseHash(): Route {
   return { name: 'unknown', raw }
 }
 
+// 簿本图标（16–20px 内联 SVG，细描边 currentColor）
+function BookIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 6.5C10.4 5 8 4.5 5.5 4.7c-.8.1-1.5.7-1.5 1.5v11.6c0 1 .9 1.8 1.9 1.7 2.3-.2 4.5.3 6.1 1.7 1.6-1.4 3.8-1.9 6.1-1.7 1 .1 1.9-.7 1.9-1.7V6.2c0-.8-.7-1.4-1.5-1.5C16 4.5 13.6 5 12 6.5Z" />
+      <path d="M12 6.5v14" />
+    </svg>
+  )
+}
+
 export default function App() {
   const [route, setRoute] = useState<Route>(parseHash)
   // 流水与概览共享当前选中月；首次打开/刷新以北京时间当前月为默认
@@ -158,6 +168,7 @@ export default function App() {
       <header className="appbar">
         <div className="appbar-inner">
           <a className="brand" href="#/transactions" onClick={linkTo('/transactions')}>
+            <BookIcon />
             TallyBook
           </a>
           <nav className="appbar-nav" aria-label="主导航">

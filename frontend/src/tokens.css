@@ -1,77 +1,84 @@
 /* ============================================================
-   TallyBook 语义 token —— 纸白账册世界（DESIGN.md §Colors）
-   唯一颜色来源：CSS 一律引用角色变量，禁止裸色值。
+   TallyBook 语义 token —— 白色内容面 × 浅蓝灰画布 × 钴蓝操作色
+   （第二轮评审定案）唯一颜色来源：CSS 一律引用角色变量。
    ============================================================ */
 
 :root {
-  /* 表面与文字（纸白 × 墨灰） */
-  --surface: #f7f5ef; /* 页面底色 */
-  --surface-container: #fffdfa; /* 输入、对话框、扫码与编辑面板 */
-  --surface-muted: #eeeae1; /* 月结区、悬停、图表轨道 */
-  --on-surface: #232a27; /* 主文字、支出、结余 */
-  --on-surface-variant: #4d5751; /* 说明、标签 */
-  --on-surface-tertiary: #626b63; /* 编号、时间、次要信息 */
-  --outline-variant: #d9d4c9; /* 分隔线 */
-  --control-border: #827d71; /* 控件识别所需的边线 */
+  /* 表面（画布 → 内容面 → 分区面 → 月结浅蓝）—— 视觉补充定案 */
+  --surface: #f7f7f3; /* 面板外与页面留白 */
+  --surface-container: #ffffff; /* 顶栏、列表/表单面板、对话框 */
+  --surface-muted: #f1f1ec; /* 面板标题栏、日期带、表单内分区 */
+  --surface-statement: #edf0ff; /* 概览月结浅蓝底（图表轨道同源） */
 
-  /* 强调：低饱和青墨 */
-  --primary: #23645c;
-  --on-primary: #fffdfa;
-  --surface-selected: #e2eee8; /* 选中与按下背景 */
-  --chart-fill: #486e64; /* 分类条填充 */
+  /* 文字 */
+  --on-surface: #20232c; /* 标题、事项和金额 */
+  --on-surface-variant: #62676f; /* 说明、字段标签、日期辅助信息 */
+  --on-surface-tertiary: #616772; /* 时间、编号、笔数（在 --surface-muted 上仍 ≥4.5:1） */
 
-  /* 账本语义（数字与状态；方向永远"符号＋颜色"双编码） */
-  --income-text: #326448;
-  --warning-text: #865317;
-  --error-text: #9d4037;
+  /* 边线：面板外框 / 行分隔 / 控件识别 */
+  --outline-variant: #dedfde;
+  --row-divider: #e8e8e6;
+  --control-border: #77839b;
 
-  /* 状态层（悬停/按下的低透明度覆盖，从墨色派生） */
-  --state-hover: rgba(35, 42, 39, 0.04);
-  --state-press: rgba(35, 42, 39, 0.08);
+  /* 操作色：主蓝 */
+  --primary: #354be5;
+  --on-primary: #ffffff;
+  --surface-selected: #e6ebff; /* 选中行或筛选项 */
+  --chart-fill: #354be5; /* 两组分类条 */
 
-  /* 字阶（px/行高）——样式经 --fs-/--lh- 变量消费 */
-  --fs-title: 26px;
-  --lh-title: 34px;
-  --fs-section: 18px;
-  --lh-section: 26px;
+  /* 状态（文字与底成对） */
+  --warning-text: #84501e;
+  --warning-surface: #fff1df;
+  --error-text: #9b3049;
+
+  /* 状态层 */
+  --state-hover: rgba(32, 35, 44, 0.04);
+  --state-press: rgba(32, 35, 44, 0.08);
+
+  /* 字阶（px/行高） */
+  --fs-title: 28px;
+  --lh-title: 36px;
+  --fs-section: 16px; /* 面板标题 16/24 700 */
+  --lh-section: 24px;
   --fs-body: 16px;
   --lh-body: 24px;
   --fs-sub: 14px;
   --lh-sub: 20px;
+  --fs-meta: 13px; /* 元信息 13/18 */
+  --lh-meta: 18px;
   --fs-micro: 12px;
   --lh-micro: 18px;
-  /* 概览结余大数字 */
-  --fs-balance: 32px;
+  /* 月结主数字 */
+  --fs-balance: 34px;
   --lh-balance: 40px;
 
-  /* 空间（4 的倍数） */
+  /* 空间 */
   --sp-1: 4px;
   --sp-2: 8px;
   --sp-3: 12px;
   --sp-4: 16px;
+  --sp-5: 20px;
   --sp-6: 24px;
   --sp-8: 32px;
-  --sp-12: 48px;
 
   /* 形状 */
   --radius-control: 8px;
   --radius-dialog: 14px;
+  --radius-panel: 12px; /* 面板外框 */
   --radius-chip: 4px;
 
   /* 布局 */
   --page-pad: 16px;
   --bar-height: 52px;
-  --content-max: 760px; /* 读取列上限 */
-  --grid-max: 1120px; /* 桌面全站网格 */
-  --panel-col: 272px; /* 流水桌面月结列 */
-  --toc-col: 192px; /* 设置桌面目录列 */
-  --form-max: 640px; /* 表单正文上限 */
+  --grid-max: 1120px;
+  --panel-pad: 16px; /* 面板内横向内边距 */
+  --panel-gap: 20px; /* 两个主要面板间距 */
+  --panel-col: 272px;
+  --toc-col: 192px;
+  --form-max: 640px;
 
-  /* 阴影只属于覆盖层（对话框、编辑面板） */
-  --shadow-dialog: 0 12px 32px rgba(24, 30, 27, 0.24);
-
-  /* 等宽数字 */
-  --font-num: 'SF Mono', SFMono-Regular, ui-monospace, 'Cascadia Mono', 'Segoe UI Mono', Menlo, Consolas, monospace;
+  /* 阴影只属于覆盖层 */
+  --shadow-dialog: 0 12px 32px rgba(20, 24, 35, 0.22);
 
   font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'Segoe UI',
     Roboto, 'Helvetica Neue', Arial, sans-serif;
@@ -82,50 +89,52 @@
   color-scheme: light dark;
 }
 
-/* 桌面：内容对齐 1120px 网格，字阶上调 */
-@media (min-width: 1024px) {
-  :root {
-    --page-pad: 32px;
-    --bar-height: 56px;
-    --fs-title: 32px;
-    --lh-title: 40px;
-    --fs-balance: 44px;
-    --lh-balance: 52px;
-  }
-}
-
 /* 中屏 */
 @media (min-width: 600px) and (max-width: 1023.98px) {
   :root {
     --page-pad: 24px;
     --bar-height: 56px;
+    --panel-pad: 20px;
+    --panel-gap: 28px;
+  }
+}
+
+/* 桌面 */
+@media (min-width: 1024px) {
+  :root {
+    --page-pad: 32px;
+    --bar-height: 56px;
+    --panel-pad: 20px;
+    --panel-gap: 28px;
+    --fs-title: 32px;
+    --lh-title: 40px;
+    --fs-balance: 40px;
+    --lh-balance: 48px;
   }
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --surface: #191e1c;
-    --surface-container: #222724;
-    --surface-muted: #2d3530;
-    --on-surface: #eaece5;
-    --on-surface-variant: #c1c9bf;
-    --on-surface-tertiary: #a4afa6;
-    --outline-variant: #444d47;
-    --control-border: #818d84;
-
-    --primary: #8dcdc0;
-    --on-primary: #172921;
-    --surface-selected: #2b3d37;
-    --chart-fill: #82af9f;
-
-    --income-text: #96c9a8;
-    --warning-text: #e4bd7d;
-    --error-text: #f3a6a0;
-
-    --state-hover: rgba(234, 236, 229, 0.05);
-    --state-press: rgba(234, 236, 229, 0.09);
-
-    --shadow-dialog: 0 12px 32px rgba(0, 0, 0, 0.55);
+    --surface: #141823;
+    --surface-container: #1d2331;
+    --surface-muted: #252d3f;
+    --surface-statement: #232d50;
+    --on-surface: #f0f3fd;
+    --on-surface-variant: #cdd5e8;
+    --on-surface-tertiary: #adb8d1;
+    --outline-variant: #414e69;
+    --row-divider: #38445c;
+    --control-border: #8694af;
+    --primary: #b0bbff;
+    --on-primary: #1a2452;
+    --surface-selected: #303b68;
+    --chart-fill: #91a2ff;
+    --warning-text: #ffcc8e;
+    --warning-surface: #443123;
+    --error-text: #ff9db4;
+    --state-hover: rgba(240, 243, 253, 0.05);
+    --state-press: rgba(240, 243, 253, 0.09);
+    --shadow-dialog: 0 12px 32px rgba(0, 0, 0, 0.5);
   }
 }
 
@@ -137,42 +146,46 @@ html[data-theme='dark'] {
   color-scheme: dark;
 }
 html[data-theme='light'] {
-  --surface: #f7f5ef;
-  --surface-container: #fffdfa;
-  --surface-muted: #eeeae1;
-  --on-surface: #232a27;
-  --on-surface-variant: #4d5751;
-  --on-surface-tertiary: #626b63;
-  --outline-variant: #d9d4c9;
-  --control-border: #827d71;
-  --primary: #23645c;
-  --on-primary: #fffdfa;
-  --surface-selected: #e2eee8;
-  --chart-fill: #486e64;
-  --income-text: #326448;
-  --warning-text: #865317;
-  --error-text: #9d4037;
-  --state-hover: rgba(35, 42, 39, 0.04);
-  --state-press: rgba(35, 42, 39, 0.08);
-  --shadow-dialog: 0 12px 32px rgba(24, 30, 27, 0.24);
+  --surface: #f7f7f3;
+  --surface-container: #ffffff;
+  --surface-muted: #f1f1ec;
+  --surface-statement: #edf0ff;
+  --on-surface: #20232c;
+  --on-surface-variant: #62676f;
+  --on-surface-tertiary: #616772;
+  --outline-variant: #dedfde;
+  --row-divider: #e8e8e6;
+  --control-border: #77839b;
+  --primary: #354be5;
+  --on-primary: #ffffff;
+  --surface-selected: #e6ebff;
+  --chart-fill: #354be5;
+  --warning-text: #84501e;
+  --warning-surface: #fff1df;
+  --error-text: #9b3049;
+  --state-hover: rgba(32, 35, 44, 0.04);
+  --state-press: rgba(32, 35, 44, 0.08);
+  --shadow-dialog: 0 12px 32px rgba(20, 24, 35, 0.22);
 }
 html[data-theme='dark'] {
-  --surface: #191e1c;
-  --surface-container: #222724;
-  --surface-muted: #2d3530;
-  --on-surface: #eaece5;
-  --on-surface-variant: #c1c9bf;
-  --on-surface-tertiary: #a4afa6;
-  --outline-variant: #444d47;
-  --control-border: #818d84;
-  --primary: #8dcdc0;
-  --on-primary: #172921;
-  --surface-selected: #2b3d37;
-  --chart-fill: #82af9f;
-  --income-text: #96c9a8;
-  --warning-text: #e4bd7d;
-  --error-text: #f3a6a0;
-  --state-hover: rgba(234, 236, 229, 0.05);
-  --state-press: rgba(234, 236, 229, 0.09);
-  --shadow-dialog: 0 12px 32px rgba(0, 0, 0, 0.55);
+  --surface: #141823;
+  --surface-container: #1d2331;
+  --surface-muted: #252d3f;
+  --surface-statement: #232d50;
+  --on-surface: #f0f3fd;
+  --on-surface-variant: #cdd5e8;
+  --on-surface-tertiary: #adb8d1;
+  --outline-variant: #414e69;
+  --row-divider: #38445c;
+  --control-border: #8694af;
+  --primary: #b0bbff;
+  --on-primary: #1a2452;
+  --surface-selected: #303b68;
+  --chart-fill: #91a2ff;
+  --warning-text: #ffcc8e;
+  --warning-surface: #443123;
+  --error-text: #ff9db4;
+  --state-hover: rgba(240, 243, 253, 0.05);
+  --state-press: rgba(240, 243, 253, 0.09);
+  --shadow-dialog: 0 12px 32px rgba(0, 0, 0, 0.5);
 }

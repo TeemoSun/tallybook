@@ -1,12 +1,13 @@
-// 模型解析：连接配置 → 高级设置（折叠） → 验证解析（测试连接 + 试解析）。
+// 模型解析：连接配置（含折叠高级设置 + 保存栏）→ 验证解析（测试连接 + 试解析）。
 // 保存只提交变更字段；测试与试解析使用服务端已保存配置。
 import { useEffect, useRef, useState } from 'react'
 import type { Nav } from '../../App'
 import { api } from '../../api'
+import { fmtCents } from '../../lib/money'
 import { useSettingsGroup } from '../../hooks/useSettingsGroup'
 import type { ParseDraft, TestLlmResult } from '../../types'
-import { Field, useConfirm } from '../../ui'
-import { SettingsDetailLayout } from './SettingsIndex'
+import { ErrorBlock, Field, useConfirm } from '../../ui'
+import { SettingsDetailLayout, SettingsPanel } from './SettingsIndex'
 import { useLeaveGuard } from './guard'
 
 const KEYS = ['llm.base_url', 'llm.api_key', 'llm.model', 'llm.effort', 'llm.timeout_ms'] as const
@@ -43,7 +44,7 @@ function ParseResultView({ d }: { d: ParseDraft }) {
   const dirLabel: Record<string, string> = { income: '收入', expense: '支出', unknown: '方向待确认' }
   return (
     <div className="callout callout--info" role="status">
-      <p style={{ margin: '0 0 8px', fontWeight: 600 }}>
+      <p style={{ margin: '0 0 8px', fontWeight: 650 }}>
         裁决：{kindLabel[d.kind] ?? d.kind}
         {d.model_err ? '（模型不可用，本地兜底结果）' : ''}
       </p>
@@ -51,7 +52,7 @@ function ParseResultView({ d }: { d: ParseDraft }) {
         <ul style={{ margin: 0, paddingLeft: 20 }}>
           {(d.entries ?? []).map((e, i) => (
             <li key={i} style={{ marginBottom: 4 }}>
-              {dirLabel[e.direction] ?? e.direction} {e.amount_cents > 0 ? `${(e.amount_cents / 100).toFixed(2)} 元` : '金额待确认'}
+              {dirLabel[e.direction] ?? e.direction} {e.amount_cents > 0 ? fmtCents(e.amount_cents) : '金额待确认'}
               {e.category_hint ? `，分类提示：${e.category_hint}` : ''}
               {e.date ? `，日期：${e.date}` : ''}
               {e.evidence ? `。原文证据：“${e.evidence}”` : '。缺少原文证据'}
@@ -94,7 +95,6 @@ export function ModelSettingsPage({ nav }: { nav: Nav }) {
   const [tryText, setTryText] = useState('')
   const [trying, setTrying] = useState(false)
   const [tryResult, setTryResult] = useState<{ d?: ParseDraft; error?: string } | null>(null)
-  // 旧输入对应的慢响应与旧结果在新输入或保存后失效
   const tryGenRef = useRef(0)
   const savedTickRef = useRef(g.savedTick)
 
@@ -104,7 +104,6 @@ export function ModelSettingsPage({ nav }: { nav: Nav }) {
   const timeoutMs = g.values['llm.timeout_ms'] ?? ''
   const effort = g.values['llm.effort'] ?? 'low'
 
-  // 保存后使旧试解析/测试结果失效
   useEffect(() => {
     if (savedTickRef.current !== g.savedTick) {
       savedTickRef.current = g.savedTick
@@ -148,7 +147,7 @@ export function ModelSettingsPage({ nav }: { nav: Nav }) {
     setTryResult(null)
     try {
       const d = await api.parseTry(tryText.trim())
-      if (tryGenRef.current !== gen) return // 旧输入的慢响应失效
+      if (tryGenRef.current !== gen) return
       setTryResult({ d })
     } catch (e) {
       if (tryGenRef.current !== gen) return
@@ -158,37 +157,26 @@ export function ModelSettingsPage({ nav }: { nav: Nav }) {
     }
   }
 
-  const firstKey = 'llm.base_url'
-
   return (
     <SettingsDetailLayout title="模型解析" active="model" nav={nav}>
-      {!g.loaded && !g.loadError && <p className="form-status">正在读取…</p>}
+      {!g.loaded && !g.loadError && <LoadingPanel />}
       {g.loadError && (
-        <div className="error-block" role="alert">
-          设置读取失败：{g.loadError}
-          <button type="button" className="link-btn" onClick={g.reload}>
-            重试
-          </button>
+        <div className="panel">
+          <ErrorBlock message={`设置读取失败：${g.loadError}`} onRetry={g.reload} flat />
         </div>
       )}
       {g.loaded && (
-        <form
-          noValidate
-          onSubmit={(e) => {
-            e.preventDefault()
-            void g.save()
-          }}
-        >
-          {/* 连接配置 */}
-          <section className="form-card" aria-label="连接配置">
-            <h2 className="form-title">连接配置</h2>
-            <Field
-              label="API 地址"
-              htmlFor={`${firstKey}-url`}
-              help="OpenAI 兼容端点，例如 https://api.example.com/v1"
-            >
+        <SettingsPanel title="连接配置">
+          <form
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault()
+              void g.save()
+            }}
+          >
+            <Field label="API 地址" htmlFor="llm-url" help="OpenAI 兼容端点，例如 https://api.example.com/v1">
               <input
-                id={`${firstKey}-url`}
+                id="llm-url"
                 className="input"
                 type="url"
                 autoComplete="off"
@@ -207,11 +195,7 @@ export function ModelSettingsPage({ nav }: { nav: Nav }) {
                 onChange={(e) => g.setValue('llm.model', e.target.value)}
               />
             </Field>
-            <Field
-              label="API Key"
-              htmlFor="llm-key"
-              help={keyMeta?.has_value ? '已设置，留空保留' : '未设置'}
-            >
+            <Field label="API Key" htmlFor="llm-key" help={keyMeta?.has_value ? '已设置，留空保留' : '未设置'}>
               <input
                 id="llm-key"
                 className="input"
@@ -223,91 +207,83 @@ export function ModelSettingsPage({ nav }: { nav: Nav }) {
                 onChange={(e) => g.setValue('llm.api_key', e.target.value)}
               />
             </Field>
-          </section>
 
-          {/* 高级设置：默认折叠并显示当前值 */}
-          <details className="collapse" style={{ marginBottom: 24 }}>
-            <summary>
-              <span>高级设置</span>
-              <span className="collapse-current num">
-                {effortLabel(effort)}，{timeoutLabel(timeoutMs)}
-              </span>
-              <span className="collapse-caret" aria-hidden="true">
-                ⌄
-              </span>
-            </summary>
-            <div style={{ paddingTop: 16 }}>
-              <Field label="思考强度" htmlFor="llm-effort">
-                <select
-                  id="llm-effort"
-                  className="select"
-                  value={effort}
-                  onChange={(e) => g.setValue('llm.effort', e.target.value)}
-                >
-                  {EFFORT_OPTIONS.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field
-                label="解析超时（毫秒）"
-                htmlFor="llm-timeout"
-                help="接受 1000–120000"
-              >
-                <input
-                  id="llm-timeout"
-                  className="input num"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  value={timeoutMs}
-                  aria-invalid={timeoutMs !== '' && !/^\d+$/.test(timeoutMs) ? true : undefined}
-                  onChange={(e) => g.setValue('llm.timeout_ms', e.target.value)}
-                />
-              </Field>
+            {/* 高级设置：三必填项与保存栏之间的整宽折叠分区 */}
+            <details className="collapse" style={{ margin: '0 -20px', }}>
+              <summary style={{ padding: '0 20px' }}>
+                <span>高级设置</span>
+                <span className="collapse-current num">
+                  {effortLabel(effort)}，{timeoutLabel(timeoutMs)}
+                </span>
+                <span className="collapse-caret" aria-hidden="true">
+                  ⌄
+                </span>
+              </summary>
+              <div style={{ padding: '4px 20px 0' }}>
+                <Field label="思考强度" htmlFor="llm-effort">
+                  <select id="llm-effort" className="select" value={effort} onChange={(e) => g.setValue('llm.effort', e.target.value)}>
+                    {EFFORT_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="解析超时（毫秒）" htmlFor="llm-timeout" help="接受 1000–120000">
+                  <input
+                    id="llm-timeout"
+                    className="input num"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    value={timeoutMs}
+                    aria-invalid={timeoutMs !== '' && !/^\d+$/.test(timeoutMs) ? true : undefined}
+                    onChange={(e) => g.setValue('llm.timeout_ms', e.target.value)}
+                  />
+                </Field>
+              </div>
+            </details>
+
+            {/* 保存栏：右侧 还原 / 保存修改 */}
+            <div className="form-actions" style={{ marginTop: 16 }}>
+              {g.savedTick > 0 && !g.dirty && (
+                <span className="form-status form-status--ok" role="status">
+                  已保存
+                </span>
+              )}
+              {g.savingError && (
+                <span className="form-status form-status--error" role="alert">
+                  {g.savingError}
+                </span>
+              )}
+              <button type="button" className="btn btn--outline" style={{ minWidth: 0 }} disabled={!g.dirty || g.saving} onClick={g.reset}>
+                还原
+              </button>
+              <button type="submit" className="btn btn--primary" style={{ minWidth: 0 }} disabled={!g.dirty || g.saving}>
+                {g.saving ? '保存中…' : '保存修改'}
+              </button>
             </div>
-          </details>
-
-          {/* 共同页脚：保存修改 */}
-          <div className="form-actions form-actions--start" style={{ marginBottom: 24 }}>
-            <button type="submit" className="btn btn--primary" disabled={!g.dirty || g.saving}>
-              {g.saving ? '保存中…' : '保存修改'}
-            </button>
-            <button type="button" className="btn" disabled={!g.dirty || g.saving} onClick={g.reset}>
-              还原
-            </button>
-            {g.savedTick > 0 && !g.dirty && (
-              <span className="form-status form-status--ok" role="status">
-                已保存
-              </span>
-            )}
-            {g.savingError && (
-              <span className="form-status form-status--error" role="alert">
-                {g.savingError}
-              </span>
-            )}
-          </div>
-        </form>
+          </form>
+        </SettingsPanel>
       )}
 
-      {/* 验证解析 */}
-      <section className="form-card" aria-label="验证解析">
-        <h2 className="form-title">验证解析</h2>
-        <p className="form-status" style={{ marginBottom: 12 }}>
-          测试和试解析使用服务端已保存的配置{g.dirty ? '；当前有未保存修改，测试前请先保存。' : '。'}
-        </p>
-        <div className="form-actions form-actions--start" style={{ marginBottom: 16 }}>
-          <button type="button" className="btn btn--outline" disabled={testing} onClick={() => void runTest()}>
+      {/* 验证解析：独立面板，标题行右侧测试连接 */}
+      <SettingsPanel
+        title="验证解析"
+        side={
+          <button type="button" className="btn btn--outline btn--head" style={{ minWidth: 0 }} disabled={testing} onClick={() => void runTest()}>
             {testing ? '测试中…' : '测试连接'}
           </button>
-          {testResult && (
-            <span className={`form-status ${testResult.ok ? 'form-status--ok' : 'form-status--error'}`} role="status">
-              {testResult.text}
-            </span>
-          )}
-        </div>
-        <hr className="divider" style={{ margin: '16px 0' }} />
+        }
+      >
+        <p className="form-status" style={{ marginTop: 0 }}>
+          测试和试解析使用服务端已保存的配置{g.dirty ? '；当前有未保存修改，测试前请先保存。' : '。'}
+        </p>
+        {testResult && (
+          <p className={`form-status ${testResult.ok ? 'form-status--ok' : 'form-status--error'}`} role="status" style={{ marginBottom: 0 }}>
+            {testResult.text}
+          </p>
+        )}
+        <hr className="form-divider" style={{ margin: '16px -20px' }} />
         <Field label="试解析一条消息" htmlFor="try-text" help="试解析只生成预览，不入账。">
           <textarea
             id="try-text"
@@ -318,27 +294,31 @@ export function ModelSettingsPage({ nav }: { nav: Nav }) {
           />
         </Field>
         <div className="form-actions form-actions--start">
-          <button
-            type="button"
-            className="btn btn--outline"
-            disabled={trying || !tryText.trim()}
-            onClick={() => void runTry()}
-          >
+          <button type="button" className="btn btn--primary" disabled={trying || !tryText.trim()} onClick={() => void runTry()}>
             {trying ? '解析中…' : '试解析'}
           </button>
         </div>
         {tryResult?.error && (
-          <div className="error-block" role="alert" style={{ marginTop: 12 }}>
+          <p className="form-status form-status--error" role="alert" style={{ marginBottom: 0 }}>
             试解析失败：{tryResult.error}
-          </div>
+          </p>
         )}
-        {tryResult?.d && (
-          <div style={{ marginTop: 12 }}>
-            <ParseResultView d={tryResult.d} />
-          </div>
-        )}
-      </section>
+        {tryResult?.d && <ParseResultView d={tryResult.d} />}
+      </SettingsPanel>
       {dialog}
     </SettingsDetailLayout>
+  )
+}
+
+function LoadingPanel() {
+  return (
+    <div className="panel">
+      <div className="panel-head">
+        <h2 className="panel-title">连接配置</h2>
+      </div>
+      <div className="panel-body">
+        <p className="form-status">正在读取…</p>
+      </div>
+    </div>
   )
 }

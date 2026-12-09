@@ -2,7 +2,7 @@
 // 首屏顺序：支出/收入 → 金额 → 日期 → 分类；备注在主字段之后；支付方式与时刻进"更多信息"。
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
-import { centsToYuan, yuanFieldError, yuanToCents } from '../lib/money'
+import { centsToEditable, fmtCents, yuanFieldError, yuanToCents } from '../lib/money'
 import { monthOf, todayStr } from '../lib/date'
 import type { Category, Direction, Transaction, TxnInput } from '../types'
 import { EditPanel, Field, Seg } from '../ui'
@@ -73,7 +73,7 @@ export function TxForm({
     setSaving(false)
     if (tx) {
       setDirection(tx.direction)
-      setAmount(centsToYuan(tx.amount_cents))
+      setAmount(centsToEditable(tx.amount_cents)) // 纯数编辑串（无千分位），原分值可原样提交
       setCategoryId(tx.category_id ? String(tx.category_id) : '')
       setDate(tx.txn_date)
       setTime(tx.txn_time ?? '')
@@ -240,7 +240,7 @@ export function TxForm({
           label="金额（元）"
           htmlFor="tx-amount"
           error={fieldErrors.amount}
-          help={amount && !fieldErrors.amount ? `按 ${centsToYuan(yuanToCents(amount))} 元保存` : undefined}
+          help={amount && !fieldErrors.amount ? `将保存为 ${fmtCents(yuanToCents(amount))}` : undefined}
         >
           <input
             id="tx-amount"

@@ -1,19 +1,29 @@
-// 流水页：一张连续账页。标题和操作 → 月份 → 月结 → 按日分组的记录。
-// 桌面：主账列 + 272px 月结列（与第一组流水顶端对齐）；手机：单列。
+// 流水页：页头（记一笔）→ 月结面板（含月份控制）→ 流水明细面板。
+// 日期带为独立层；桌面加列头；待处理入口固定在明细标题栏右边。
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
-import { dayLabel, monthOf, shiftMonth, todayStr } from '../lib/date'
-import { centsToYuan } from '../lib/money'
+import { dayLabel, monthOf, todayStr } from '../lib/date'
+import { fmtCents } from '../lib/money'
 import type { Direction, Transaction } from '../types'
-import { Amount, BalanceBand, EmptyState, ErrorBlock, SkeletonLine, useConfirm } from '../ui'
+import {
+  Amount,
+  BalanceBand,
+  EmptyState,
+  ErrorBlock,
+  HeaderPrimaryButton,
+  Icon,
+  ICON_ARROW_RIGHT,
+  PageHeader,
+  SkeletonLine,
+  useConfirm,
+} from '../ui'
 import { TxForm } from './TxForm'
 
 interface DayGroup {
   date: string
   txs: Transaction[]
-  /** 已加载有效条目的净额（撤销项不计） */
   subtotal: number
-  /** false = 还有游标，小计写"已加载小计" */
+  /** false = 还有游标，写"已加载小计" */
   complete: boolean
 }
 
@@ -27,12 +37,11 @@ export function TransactionsPage({
   nav: import('../App').Nav
 }) {
   const { confirm, dialog } = useConfirm()
-  const [txs, setTxs] = useState<Transaction[]>([])
+  const [txs, setTxs] = useState<Transaction[] | null>(null) // null = 该月首载等待
   const [stats, setStats] = useState<{ income: number; expense: number; balance: number } | null>(null)
   const [statsError, setStatsError] = useState('')
   const [statsStale, setStatsStale] = useState(false)
   const [listError, setListError] = useState('')
-  const [listLoading, setListLoading] = useState(true)
   const [moreError, setMoreError] = useState('')
   const [loadingMore, setLoadingMore] = useState(false)
   const [nextCursor, setNextCursor] = useState(0)
@@ -41,15 +50,23 @@ export function TransactionsPage({
 
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<Transaction | null>(null)
+  const anchorElRef = useRef<HTMLElement | null>(null)
+  const anchorIdxRef = useRef(-1)
+
+  // 月归属代次：分页回包验证发起月份
+  const monthRef = useRef(month)
+  monthRef.current = month
 
   const reload = useCallback(() => setTick((t) => t + 1), [])
 
-  // 首屏读取：月归属代次防护（旧月响应不写进新月）
+  // 首屏读取：新月等待期不显示旧月数据
   useEffect(() => {
     let stale = false
-    setListLoading(true)
+    setTxs(null)
     setListError('')
     setMoreError('')
+    setNextCursor(0)
+    setExhausted(true)
     api
       .listTx(month)
       .then((d) => {
@@ -61,60 +78,54 @@ export function TransactionsPage({
       .catch((e) => {
         if (!stale) {
           setTxs([])
-          setNextCursor(0)
-          setExhausted(true)
           setListError(e instanceof Error ? e.message : String(e))
         }
-      })
-      .finally(() => {
-        if (!stale) setListLoading(false)
       })
     return () => {
       stale = true
     }
   }, [month, tick])
 
-  // 月结单独读取：刷新失败时保留旧数字并标注"更新失败，显示上次结果"
+  // 月结单独读取：刷新失败保留旧数字并标注；等待期不给虚构零
   useEffect(() => {
     let stale = false
     setStatsStale(false)
+    setStatsError('')
     api
       .stats(month)
       .then((s) => {
         if (stale) return
         setStats({ income: s.income_cents, expense: s.expense_cents, balance: s.balance_cents })
-        setStatsError('')
       })
       .catch((e) => {
-        if (!stale) {
-          setStatsError(e instanceof Error ? e.message : String(e))
-          setStatsStale(true)
-        }
+        if (!stale) setStatsStale(true)
+        if (!stale) setStatsError(e instanceof Error ? e.message : String(e))
       })
     return () => {
       stale = true
     }
   }, [month, tick])
 
-  // 分页：按 ID 游标；失败保留已读列表就地重试
   async function loadMore() {
     if (!nextCursor || loadingMore) return
+    const m = monthRef.current
     setLoadingMore(true)
     setMoreError('')
     try {
-      const d = await api.listTx(month, nextCursor)
-      setTxs((prev) => [...prev, ...d.items])
+      const d = await api.listTx(m, nextCursor)
+      if (monthRef.current !== m) return // 回包月份验证
+      setTxs((prev) => [...(prev ?? []), ...d.items])
       setNextCursor(d.next_cursor)
       if (d.next_cursor === 0) setExhausted(true)
     } catch (e) {
-      setMoreError(e instanceof Error ? e.message : String(e))
+      if (monthRef.current === m) setMoreError(e instanceof Error ? e.message : String(e))
     } finally {
       setLoadingMore(false)
     }
   }
 
-  // 按业务日期分组；有游标时全体日组写"已加载小计"
   const days = useMemo<DayGroup[]>(() => {
+    if (!txs) return []
     const map = new Map<string, Transaction[]>()
     for (const tx of txs) {
       const list = map.get(tx.txn_date) ?? []
@@ -134,7 +145,7 @@ export function TransactionsPage({
       }))
   }, [txs, exhausted])
 
-  // 待补全计数（只取 pending_drafts）；失败静默，链接始终可用
+  // 待处理计数（只取 pending_drafts）；加载/失败时省略数字，入口始终保留
   const [pendingCount, setPendingCount] = useState<number | null>(null)
   useEffect(() => {
     let stale = false
@@ -151,20 +162,19 @@ export function TransactionsPage({
     }
   }, [tick])
 
-  // 编辑入口锚点：保存/撤销成功后焦点回到原始入口或相邻记录
-  const anchorElRef = useRef<HTMLElement | null>(null)
-  function rememberAnchor(e: React.MouseEvent<HTMLElement>) {
+  function rememberAnchor(e: React.MouseEvent<HTMLElement>, idx: number) {
     anchorElRef.current = e.currentTarget
+    anchorIdxRef.current = idx
   }
   function restoreFocus(activeIdx: number) {
     const el = anchorElRef.current
     anchorElRef.current = null
+    anchorIdxRef.current = -1
     if (el && document.contains(el)) {
       el.focus()
       return
     }
-    // 原入口不可聚焦（撤销后变只读行）→ 落到相邻记录；列表为空则回到页面标题
-    const rows = document.querySelectorAll<HTMLElement>('button.txn-row')
+    const rows = document.querySelectorAll<HTMLElement>('button.txn-grid')
     const target = activeIdx >= 0 ? rows[Math.min(activeIdx, rows.length - 1)] : undefined
     if (target) {
       target.focus()
@@ -176,7 +186,7 @@ export function TransactionsPage({
   async function handleVoid(tx: Transaction): Promise<boolean> {
     const ok = await confirm({
       title: `撤销 #${tx.seq}？`,
-      message: `金额 ${centsToYuan(tx.amount_cents)} 元。撤销后统计立即更新，记录保留原编号。`,
+      message: `金额 ${fmtCents(tx.amount_cents)}。撤销后统计立即更新，记录保留原编号。`,
       confirmLabel: '撤销',
       danger: true,
     })
@@ -199,7 +209,7 @@ export function TransactionsPage({
   const currentMonth = monthOf(todayStr())
   const formOpen = creating || editing != null
 
-  // 表单脏状态 → 页面级导航守卫（顶栏/返回共享）
+  // 表单脏状态 → 页面级导航守卫
   const formDirtyRef = useRef(false)
   useEffect(() => {
     if (!formOpen) {
@@ -213,130 +223,133 @@ export function TransactionsPage({
     formDirtyRef.current = d
   }, [])
 
-  const editAnchorIdx = editing ? txs.findIndex((t) => t.id === editing.id) : -1
+  const editAnchorIdx = editing ? (txs ?? []).findIndex((t) => t.id === editing.id) : -1
 
   return (
     <div className="page">
-      <div className="page-head">
-        <h1 className="page-title" tabIndex={-1}>
-          流水
-        </h1>
-        <button type="button" className="btn btn--primary" onClick={() => setCreating(true)}>
-          记一笔
-        </button>
-      </div>
+      <PageHeader
+        title="流水"
+        action={<HeaderPrimaryButton label="记一笔" onClick={() => setCreating(true)} />}
+      />
 
-      <div className="toolbar">
-        <button type="button" className="month-nav" aria-label="上一月" onClick={() => onMonth(shiftMonth(month, -1))}>
-          ‹
-        </button>
-        <span className="month-label num">{`${month.slice(0, 4)} 年 ${Number(month.slice(5, 7))} 月`}</span>
-        <button type="button" className="month-nav" aria-label="下一月" onClick={() => onMonth(shiftMonth(month, 1))}>
-          ›
-        </button>
-        {month !== currentMonth && (
-          <button type="button" className="link-btn month-jump" onClick={() => onMonth(currentMonth)}>
-            回本月
-          </button>
+      {/* 月结面板：月份控制 + 三格指标 */}
+      <BalanceBand
+        month={month}
+        onMonth={onMonth}
+        currentMonth={currentMonth}
+        income={stats?.income ?? null}
+        expense={stats?.expense ?? null}
+        balance={stats?.balance ?? null}
+        stale={statsStale}
+        loading={stats == null && !statsError}
+      />
+      {statsError && stats == null && (
+        <div className="panel panel-gap">
+          <ErrorBlock message={`月结读取失败：${statsError}`} onRetry={reload} flat />
+        </div>
+      )}
+
+      {/* 流水明细面板 */}
+      <section className="panel panel-gap" aria-label="流水明细">
+        <div className="panel-head">
+          <h2 className="panel-title">流水明细</h2>
+          <div className="panel-head-side">
+            <a
+              className="link-btn"
+              href="#/transactions/pending"
+              aria-label={pendingCount != null && pendingCount > 0 ? `${pendingCount} 份待补全，进入待处理` : '进入待处理'}
+            >
+              待处理
+              {pendingCount != null && pendingCount > 0 && (
+                <span className="chip chip--count num">{pendingCount > 999 ? '999+' : pendingCount}</span>
+              )}
+              <Icon d={ICON_ARROW_RIGHT} />
+            </a>
+          </div>
+        </div>
+
+        {/* 桌面视觉列头（与交易行共用 Grid） */}
+        <div className="txn-cols" aria-hidden="true">
+          <span className="txn-col-seq">编号</span>
+          <span className="txn-col-note">事项</span>
+          <span className="txn-col-cat">分类</span>
+          <span className="txn-col-time">时刻</span>
+          <span className="txn-col-amount">金额</span>
+        </div>
+
+        {txs == null && (
+          <div aria-hidden="true">
+            <div className="day-band">
+              <SkeletonLine w={96} h={14} />
+              <SkeletonLine w={64} h={14} />
+            </div>
+            <ul className="txn-list">
+              {[92, 72, 84, 64].map((w, i) => (
+                <li className="txn-grid" key={i}>
+                  <span className="txn-cell-main">
+                    <SkeletonLine w={w} />
+                    <SkeletonLine w={w + 40} h={12} />
+                  </span>
+                  <SkeletonLine w={72} />
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
-        <span className="toolbar-spacer" />
-        <a className="link-btn" href="#/transactions/pending">
-          待处理
-          {pendingCount != null && pendingCount > 0 && (
-            <span className="chip chip--warn num">（{pendingCount} 份待补全）</span>
-          )}
-        </a>
-      </div>
 
-      <div className="ledger-layout">
-        <aside className="ledger-side" aria-label="本月月结">
-          <BalanceBand
-            income={stats?.income ?? 0}
-            expense={stats?.expense ?? 0}
-            balance={stats?.balance ?? 0}
-            note={statsStale ? '更新失败，显示上次结果' : statsError ? '状态暂不可用' : undefined}
-          />
-          {statsError && (
-            <div className="error-block" role="alert">
-              <span>月结读取失败：{statsError}</span>
-              <button type="button" className="link-btn" onClick={reload}>
-                重试
+        {txs != null && listError && <ErrorBlock message={`流水读取失败：${listError}`} onRetry={reload} flat />}
+
+        {txs != null && !listError && days.length === 0 && (
+          <EmptyState
+            title="这个月还没有流水"
+            hint="在微信里给机器人发一句“午饭 28.5”，或点右上角“记一笔”。"
+            action={
+              <button type="button" className="btn btn--primary" onClick={() => setCreating(true)}>
+                记一笔
               </button>
+            }
+          />
+        )}
+
+        {days.map((g) => (
+          <div className="day-group" key={g.date}>
+            <div className="day-band">
+              <span className="day-title">{dayLabel(g.date)}</span>
+              <span className="day-subtotal num">
+                {g.complete ? '当日净额' : '已加载小计'} {fmtCents(g.subtotal)}
+              </span>
             </div>
-          )}
-        </aside>
-        <div className="ledger-main">
-          {listLoading && (
-            <div aria-hidden="true">
-              <div className="day-head" style={{ marginTop: 16 }}>
-                <SkeletonLine w={96} h={14} />
-                <SkeletonLine w={64} h={14} />
-              </div>
-              <ul className="txn-list">
-                {[92, 72, 84, 64].map((w, i) => (
-                  <li className="txn-row" key={i} style={{ minHeight: 64 }}>
-                    <span className="txn-cell-main">
-                      <SkeletonLine w={w} />
-                      <SkeletonLine w={w + 40} h={12} />
-                    </span>
-                    <SkeletonLine w={72} />
+            <ul className="txn-list">
+              {g.txs.map((tx) =>
+                tx.status === 'active' ? (
+                  <li key={tx.id}>
+                    <button
+                      type="button"
+                      className="txn-grid"
+                      onClick={(e) => {
+                        rememberAnchor(e, txs?.findIndex((t) => t.id === tx.id) ?? -1)
+                        setEditing(tx)
+                      }}
+                      aria-label={`编辑 #${tx.seq}，${tx.note || tx.category_name}，${fmtCents(tx.amount_cents)} 元`}
+                    >
+                      <span className="txn-cell-seq num" aria-hidden="true">
+                        #{tx.seq}
+                      </span>
+                      <span className="txn-cell-main">
+                        <span className="txn-note">{tx.note || tx.category_name}</span>
+                        {tx.note && <span className="txn-sub">{tx.payment_method ?? ''}</span>}
+                        {tx.txn_time && <span className="txn-time-inline"> · {tx.txn_time}</span>}
+                      </span>
+                      <span className="txn-cell-cat">{tx.category_name}</span>
+                      <span className="txn-cell-time num">{tx.txn_time ?? ''}</span>
+                      <span className="txn-cell-amount">
+                        <Amount cents={tx.amount_cents} direction={tx.direction as Direction} />
+                      </span>
+                    </button>
                   </li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {!listLoading && listError && <ErrorBlock message={`流水读取失败：${listError}`} onRetry={reload} />}
-          {!listLoading && !listError && days.length === 0 && (
-            <EmptyState
-              title="这个月还没有流水"
-              hint="在微信里给机器人发一句“午饭 28.5”，或点右上角“记一笔”。"
-              action={
-                <button type="button" className="btn btn--primary" onClick={() => setCreating(true)}>
-                  记一笔
-                </button>
-              }
-            />
-          )}
-          {days.map((g) => (
-            <section className="day-section" key={g.date}>
-              <div className="day-head">
-                <span className="day-title">{dayLabel(g.date)}</span>
-                <span className="day-subtotal num">
-                  {g.complete ? `当日净额 ${centsToYuan(g.subtotal)}` : `已加载小计 ${centsToYuan(g.subtotal)}`}
-                </span>
-              </div>
-              <ul className="txn-list">
-                {g.txs.map((tx) =>
-                  tx.status === 'active' ? (
-                    <li key={tx.id} style={{ padding: 0 }}>
-                      <button
-                        type="button"
-                        className="txn-row"
-                        onClick={(e) => {
-                          rememberAnchor(e)
-                          setEditing(tx)
-                        }}
-                        aria-label={`编辑 #${tx.seq}，${tx.note || tx.category_name}，${centsToYuan(tx.amount_cents)} 元`}
-                      >
-                        <span className="txn-cell-seq num" aria-hidden="true">
-                          #{tx.seq}
-                        </span>
-                        <span className="txn-cell-main">
-                          <span className="txn-note">{tx.note || tx.category_name}</span>
-                          <span className="txn-sub">
-                            {tx.category_name}
-                            {tx.payment_method ? `，${tx.payment_method}` : ''}
-                            {tx.txn_time && <span className="txn-time-inline"> · {tx.txn_time}</span>}
-                          </span>
-                        </span>
-                        <span className="txn-cell-time num">{tx.txn_time ?? ''}</span>
-                        <span className="txn-cell-amount">
-                          <Amount cents={tx.amount_cents} direction={tx.direction as Direction} />
-                        </span>
-                      </button>
-                    </li>
-                  ) : (
-                    <li className="txn-row txn-row--void" key={tx.id} aria-label={`已撤销 #${tx.seq}`}>
+                ) : (
+                  <li key={tx.id}>
+                    <div className="txn-grid txn-grid--void" aria-label={`已撤销 #${tx.seq}`}>
                       <span className="txn-cell-seq num" aria-hidden="true">
                         #{tx.seq}
                       </span>
@@ -344,35 +357,29 @@ export function TransactionsPage({
                         <span className="txn-note">
                           {tx.note || tx.category_name} <span className="chip">已撤销</span>
                         </span>
-                        <span className="txn-sub">{tx.category_name}</span>
                       </span>
+                      <span className="txn-cell-cat">{tx.category_name}</span>
                       <span className="txn-cell-time num" />
                       <span className="txn-cell-amount">
                         <Amount cents={tx.amount_cents} direction={tx.direction as Direction} />
                       </span>
-                    </li>
-                  ),
-                )}
-              </ul>
-            </section>
-          ))}
-          {!exhausted && !listLoading && (
-            <div className="load-more">
-              <button type="button" className="link-btn" disabled={loadingMore} onClick={() => void loadMore()}>
-                {loadingMore ? '加载中…' : '加载更早的流水'}
-              </button>
-              {moreError && (
-                <div className="error-block" role="alert">
-                  <span>{moreError}</span>
-                  <button type="button" className="link-btn" onClick={() => void loadMore()}>
-                    重试
-                  </button>
-                </div>
+                    </div>
+                  </li>
+                ),
               )}
-            </div>
-          )}
-        </div>
-      </div>
+            </ul>
+          </div>
+        ))}
+
+        {txs != null && !exhausted && days.length > 0 && (
+          <div style={{ padding: '12px var(--panel-pad)' }}>
+            <button type="button" className="link-btn" disabled={loadingMore} onClick={() => void loadMore()}>
+              {loadingMore ? '加载中…' : '加载更早的流水'}
+            </button>
+            {moreError && <ErrorBlock message={moreError} onRetry={() => void loadMore()} flat />}
+          </div>
+        )}
+      </section>
 
       <TxForm
         open={formOpen}
