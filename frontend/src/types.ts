@@ -1,4 +1,4 @@
-// 与后端 JSON 契约对应的类型。
+// 与后端 JSON 契约逐字段对应的类型（webapi handlers 为准）。
 export type Direction = 'income' | 'expense'
 
 export interface Transaction {
@@ -59,4 +59,99 @@ export interface TxnInput {
   note?: string
   txn_date: string
   txn_time?: string
+}
+
+// 待补全草稿（GET /api/drafts）
+export interface PendingDraft {
+  id: number
+  draft_no: number
+  event_id?: number
+  payload: string
+  text?: string
+  clarify?: string
+  kind?: string
+  raw_text?: string
+  created_at: string
+}
+
+// 失败消息（GET /api/failed-events）
+export interface FailedEvent {
+  id: number
+  message_id: string
+  text: string
+  reason: string
+  retries: number
+  received_at: string
+}
+
+// 绑定状态（GET /api/wechat/bind/status）
+export interface BindStatus {
+  phase: string
+  reason?: string
+  connected: boolean
+  need_rescan: boolean
+  last_error?: string
+}
+
+// 渠道与待处理概况（GET /api/overview）
+export interface Overview {
+  channel?: string
+  wechat?: { connected: boolean; need_rescan: boolean; last_error: string }
+  last_event_at?: string | null
+  pending_events: number
+  pending_drafts: number
+  pending_replies: number
+}
+
+// 解析试金石结果（POST /api/parse-try，parsing.Draft）
+export interface ParseEntry {
+  amount_cents: number
+  direction: string // income | expense | unknown
+  category_hint?: string
+  payment_hint?: string
+  note?: string
+  math_note?: string
+  evidence?: string
+  date?: string
+  time?: string
+}
+
+export interface PendingOp {
+  type: string // void | edit | record
+  seq?: number
+  edit?: {
+    amount_evidence?: string
+    direction_hint?: string
+    category_hint?: string
+    payment_hint?: string
+    note?: string
+    time_expression?: string
+    computed?: boolean
+    math_note?: string
+  }
+  entries?: ParseEntry[]
+  summary: string
+}
+
+export interface ParseDraft {
+  kind: string // record | query | void | edit | clarify | out_of_scope | confirm_op | reply
+  entries?: ParseEntry[]
+  pending_op?: PendingOp
+  total_of?: string[]
+  clarify?: string
+  month?: string
+  draft_no?: number
+  amount?: string
+  reply_text?: string
+  model_err?: boolean
+  open_draft_no?: number
+}
+
+// 模型连接测试（POST /api/settings/test-llm）
+export interface TestLlmResult {
+  ok: boolean
+  latency_ms?: number
+  intent?: string
+  items?: number
+  error?: string
 }

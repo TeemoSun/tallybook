@@ -1,31 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { centsToYuan } from './lib/money'
+import { monthLabel, shiftMonth } from './lib/date'
+import type { Direction } from './types'
 
-/* ---------------- 顶栏 ---------------- */
-
-// 大标题滚出视口顶（48px 栏高）后顶栏转实底：瞬时切换，无动画
-export function useScrolledPast(ref: React.RefObject<HTMLElement | null>) {
-  const [past, setPast] = useState(false)
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const io = new IntersectionObserver(([e]) => setPast(!e.isIntersecting), { rootMargin: '-49px 0px 0px 0px' })
-    io.observe(el)
-    return () => io.disconnect()
-  }, [ref])
-  return past
-}
-
-export function TopBar({ title, solid, leading, trailing }: { title: string; solid: boolean; leading?: ReactNode; trailing?: ReactNode }) {
-  return (
-    <div className={`topbar${solid ? ' topbar--solid' : ''}`}>
-      <div className="topbar-title">{title}</div>
-      <div className="topbar-side">{leading}</div>
-      <div className="topbar-side topbar-side--trailing">{trailing}</div>
-    </div>
-  )
-}
-
-/* ---------------- 确认对话框（iOS Alert 制式） ---------------- */
+/* ---------------- 确认框（原生 dialog；Esc 归顶层） ---------------- */
 
 export interface ConfirmOptions {
   title: string
@@ -35,221 +13,193 @@ export interface ConfirmOptions {
   danger?: boolean
 }
 
-function AlertDialog({
-  title,
-  message,
-  confirmLabel = '好',
-  cancelLabel = '取消',
-  danger,
-  onConfirm,
-  onCancel,
-}: ConfirmOptions & { onConfirm: () => void; onCancel: () => void }) {
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const prev = document.activeElement as HTMLElement | null
-    // Apple Alert：破坏性对话框默认聚焦"取消"，其余聚焦确认按钮；Esc = 取消；关闭归还焦点
-    const target = danger ? '.alert-btn--cancel' : '.alert-btn--action'
-    ref.current?.querySelector<HTMLElement>(target)?.focus()
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        onCancel()
-      }
-    }
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      prev?.focus()
-    }
-  }, [onCancel, danger])
-  return (
-    <div className="alert-backdrop" onClick={(e) => e.target === e.currentTarget && onCancel()}>
-      <div className="alert" role="alertdialog" aria-modal="true" aria-label={title} ref={ref}>
-        <div className="alert-title">{title}</div>
-        {message && <div className="alert-message">{message}</div>}
-        <div className="alert-actions">
-          {cancelLabel && (
-            <button className="alert-btn alert-btn--cancel" onClick={onCancel}>
-              {cancelLabel}
-            </button>
-          )}
-          <button className={`alert-btn alert-btn--action${danger ? ' alert-btn--danger' : ''}`} onClick={onConfirm}>
-            {confirmLabel}
-          </button>
-        </div>
-      </div>
-    </div>
-  )
+interface ConfirmState extends ConfirmOptions {
+  resolve: (v: boolean) => void
 }
 
-// 用法：const { confirm, dialog } = useConfirm()
-// if (await confirm({ title: '撤销这笔流水？', danger: true, confirmLabel: '撤销' })) { ... }
-// dialog 渲染在页面根部。
-export function useConfirm() {
-  const [state, setState] = useState<(ConfirmOptions & { resolve: (v: boolean) => void }) | null>(null)
+export type ConfirmFn = (opts: ConfirmOptions) => Promise<boolean>
+
+// 用法：const { confirm, dialog } = useConfirm()；dialog 渲染在页面根部。
+export function useConfirm(): { confirm: ConfirmFn; dialog: ReactNode } {
+  const [state, setState] = useState<ConfirmState | null>(null)
+  const ref = useRef<HTMLDialogElement>(null)
+  const stateRef = useRef(state)
+  stateRef.current = state
+
   const confirm = useCallback(
     (opts: ConfirmOptions) => new Promise<boolean>((resolve) => setState({ ...opts, resolve })),
     [],
   )
-  const close = (v: boolean) => {
-    state?.resolve(v)
+
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    if (state && !el.open) el.showModal()
+    if (!state && el.open) el.close()
+  }, [state])
+
+  const settle = (v: boolean) => {
+    const s = stateRef.current
+    if (!s) return
     setState(null)
+    s.resolve(v)
   }
-  const dialog = state ? (
-    <AlertDialog {...state} onConfirm={() => close(true)} onCancel={() => close(false)} />
-  ) : null
+
+  const dialog = (
+    <dialog
+      ref={ref}
+      className="overlay-dialog confirm-dialog"
+      aria-label={state?.title}
+      onCancel={(e) => {
+        // Esc /系统关闭：一律视为取消（顶层 dialog 才会收到 cancel）
+        e.preventDefault()
+        settle(false)
+      }}
+      onClose={() => settle(false)}
+    >
+      {state && (
+        <>
+          <h2 className="confirm-title">{state.title}</h2>
+          {state.message && <p className="confirm-message">{state.message}</p>}
+          <div className="confirm-actions">
+            {state.cancelLabel !== null && (
+              <button
+                type="button"
+                className="btn btn--outline"
+                autoFocus={state.danger === true}
+                onClick={() => settle(false)}
+              >
+                {state.cancelLabel ?? '取消'}
+              </button>
+            )}
+            <button
+              type="button"
+              className={`btn ${state.danger ? 'btn--outline btn--danger' : 'btn--primary'}`}
+              autoFocus={state.danger !== true}
+              onClick={() => settle(true)}
+            >
+              {state.confirmLabel ?? '确认'}
+            </button>
+          </div>
+        </>
+      )}
+    </dialog>
+  )
   return { confirm, dialog }
 }
 
-/* ---------------- 表单动线（移动 sheet / 桌面对话框） ---------------- */
+/* ---------------- 编辑面板（原生 dialog；桌面居中卡片 / 手机全屏） ---------------- */
 
-// guard: 可选的关闭守卫（返回 false 阻止关闭，由调用方先弹确认）。
-// Esc / 点背景走守卫；头部按钮由调用方自行接入同一守卫。
-export function FormOverlay({
+// 关闭动作（Esc/点背景/取消按钮）统一走 onCloseAttempt，由调用方实现未保存守卫。
+export function EditPanel({
   open,
-  onClose,
   title,
-  leading,
-  trailing,
-  guard,
+  onCloseAttempt,
   dirty,
+  footer,
   children,
 }: {
   open: boolean
-  onClose: () => void
   title: string
-  leading?: ReactNode
-  trailing?: ReactNode
-  guard?: () => boolean
+  onCloseAttempt: () => void
   dirty?: () => boolean
+  footer?: ReactNode
   children: ReactNode
 }) {
-  const ref = useRef<HTMLDivElement>(null)
+  const ref = useRef<HTMLDialogElement>(null)
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  const attemptRef = useRef(onCloseAttempt)
+  attemptRef.current = onCloseAttempt
+
   useEffect(() => {
-    if (!open) return
-    const prev = document.activeElement as HTMLElement | null
-    const panel = ref.current
-    panel?.focus()
-    const requestClose = () => {
-      if (guard?.() === false) return
-      onClose()
+    const el = ref.current
+    if (!el) return
+    if (open && !el.open) {
+      el.showModal()
+      // 先聚焦面板标题，避免手机上键盘直接弹出盖住金额区
+      titleRef.current?.focus()
     }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        requestClose()
-        return
-      }
-      if (e.key === 'Tab' && panel) {
-        const focusables = panel.querySelectorAll<HTMLElement>(
-          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        )
-        if (focusables.length === 0) return
-        const first = focusables[0]
-        const last = focusables[focusables.length - 1]
-        if (e.shiftKey && document.activeElement === first) {
-          e.preventDefault()
-          last.focus()
-        } else if (!e.shiftKey && document.activeElement === last) {
-          e.preventDefault()
-          first.focus()
-        }
-      }
+    if (!open && el.open) el.close()
+  }, [open])
+
+  // 浏览器刷新/关闭前的最后一道守卫（应用内交互守卫在调用方）
+  useEffect(() => {
+    if (!open || !dirty) return
+    const h = (e: BeforeUnloadEvent) => {
+      if (dirty()) e.preventDefault()
     }
-    document.addEventListener('keydown', onKey)
-    document.body.style.overflow = 'hidden'
-    // 有未保存修改时浏览器刷新/关闭也要拦一道（表单内守卫只覆盖应用内交互）
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (dirty?.()) e.preventDefault()
-    }
-    if (dirty) window.addEventListener('beforeunload', onBeforeUnload)
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      window.removeEventListener('beforeunload', onBeforeUnload)
-      document.body.style.overflow = ''
-      prev?.focus()
-    }
-  }, [open, onClose, guard, dirty])
-  if (!open) return null
+    window.addEventListener('beforeunload', h)
+    return () => window.removeEventListener('beforeunload', h)
+  }, [open, dirty])
+
   return (
-    <div
-      className="form-backdrop"
+    <dialog
+      ref={ref}
+      className="overlay-dialog edit-panel"
+      aria-label={title}
+      onCancel={(e) => {
+        e.preventDefault()
+        attemptRef.current()
+      }}
       onClick={(e) => {
-        if (e.target !== e.currentTarget) return
-        if (guard?.() === false) return
-        onClose()
+        // 点击背景（dialog 自身）请求关闭
+        if (e.target === ref.current) attemptRef.current()
       }}
     >
-      <div className="form-panel" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref}>
-        <div className="form-grabber" />
-        <div className="form-header">
-          <div className="form-title">{title}</div>
-          <div className="form-header-side">{leading}</div>
-          <div className="form-header-side form-header-side--trailing">{trailing}</div>
-        </div>
-        {children}
+      <div className="panel-head">
+        <h2 className="panel-title" tabIndex={-1} ref={titleRef}>
+          {title}
+        </h2>
       </div>
+      <div className="panel-body">{children}</div>
+      {footer && <div className="panel-footer">{footer}</div>}
+    </dialog>
+  )
+}
+
+/* ---------------- 表单字段（标签置顶、错误就近） ---------------- */
+
+export function fieldDescId(inputId: string): string {
+  return `${inputId}-desc`
+}
+
+export function Field({
+  label,
+  htmlFor,
+  error,
+  help,
+  children,
+}: {
+  label: string
+  htmlFor: string
+  error?: string
+  help?: ReactNode
+  children: ReactNode
+}) {
+  const desc = error || help ? fieldDescId(htmlFor) : undefined
+  return (
+    <div className="field">
+      <label className="field-label" htmlFor={htmlFor}>
+        {label}
+      </label>
+      {children}
+      {desc && (
+        <div id={desc}>
+          {error ? (
+            <p className="field-error" role="alert">
+              {error}
+            </p>
+          ) : (
+            help && <p className="help-text">{help}</p>
+          )}
+        </div>
+      )}
     </div>
   )
 }
 
-/* ---------------- 基础控件 ---------------- */
+/* ---------------- 分段单选（方向键可达） ---------------- */
 
-// 设置页等静态分组行（行内可含按钮；行本身不可点击）
-export function Row({ children }: { children: ReactNode }) {
-  return <div className="row">{children}</div>
-}
-
-export function Select({
-  value,
-  onChange,
-  children,
-  ariaLabel,
-  name,
-}: {
-  value: string
-  onChange: (v: string) => void
-  children: React.ReactNode
-  ariaLabel?: string
-  name?: string
-}) {
-  return (
-    <select className="select" name={name} value={value} onChange={(e) => onChange(e.target.value)} aria-label={ariaLabel}>
-      {children}
-    </select>
-  )
-}
-
-export function Input({ inputRef, ...props }: React.InputHTMLAttributes<HTMLInputElement> & { inputRef?: React.Ref<HTMLInputElement> }) {
-  return <input ref={inputRef} className={props.className ?? 'input'} {...props} />
-}
-
-// 表单字段行：label 左、控件右；label 包裹控件（可点击聚焦）
-export function FieldRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <label className="field-row">
-      <span className="field-label">{label}</span>
-      <div className="field-value">{children}</div>
-    </label>
-  )
-}
-
-// iOS 开关（UISwitch 制式）：51×31 轨道 + 27 滑块，44×44 命中区
-export function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
-  return (
-    <button
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      className={`switch${checked ? ' switch--on' : ''}`}
-      onClick={() => onChange(!checked)}
-    >
-      <span className="switch-knob" />
-    </button>
-  )
-}
-
-// 分段单选（radiogroup 语义；选项用按钮承载，Tab + Enter 可达）
 export function Seg<T extends string>({
   value,
   options,
@@ -261,10 +211,35 @@ export function Seg<T extends string>({
   onChange: (v: T) => void
   ariaLabel: string
 }) {
+  const btnRefs = useRef(new Map<T, HTMLButtonElement>())
+  const idx = Math.max(
+    0,
+    options.findIndex((o) => o.value === value),
+  )
+  const onKey = (e: ReactKeyboardEvent) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
+    e.preventDefault()
+    const next = e.key === 'ArrowRight' ? (idx + 1) % options.length : (idx - 1 + options.length) % options.length
+    const o = options[next]
+    onChange(o.value)
+    btnRefs.current.get(o.value)?.focus()
+  }
   return (
-    <div className="seg" role="radiogroup" aria-label={ariaLabel}>
-      {options.map((o) => (
-        <button key={o.value} role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)}>
+    <div className="seg" role="radiogroup" aria-label={ariaLabel} onKeyDown={onKey}>
+      {options.map((o, i) => (
+        <button
+          key={o.value}
+          type="button"
+          role="radio"
+          aria-checked={value === o.value}
+          tabIndex={i === idx ? 0 : -1}
+          ref={(el) => {
+            if (el) btnRefs.current.set(o.value, el)
+            else btnRefs.current.delete(o.value)
+          }}
+          className="seg-btn"
+          onClick={() => onChange(o.value)}
+        >
           {o.label}
         </button>
       ))}
@@ -272,49 +247,152 @@ export function Seg<T extends string>({
   )
 }
 
-/* ---------------- 底部标签栏 ---------------- */
+/* ---------------- 月份控件 ---------------- */
 
-const iconStroke = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const }
-
-export function TabBar({ tab, onTab }: { tab: string; onTab: (t: string) => void }) {
-  const items = [
-    {
-      id: 'transactions',
-      label: '流水',
-      icon: (
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path {...iconStroke} d="M4 6h16M4 12h16M4 18h10" />
-        </svg>
-      ),
-    },
-    {
-      id: 'overview',
-      label: '概览',
-      icon: (
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path {...iconStroke} d="M5 20V10M12 20V4M19 20v-8" />
-        </svg>
-      ),
-    },
-    {
-      id: 'settings',
-      label: '设置',
-      icon: (
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <circle {...iconStroke} cx="12" cy="12" r="3.2" />
-          <path {...iconStroke} d="M12 3v2.2M12 18.8V21M4.2 7.5l1.9 1.1M17.9 15.4l1.9 1.1M4.2 16.5l1.9-1.1M17.9 8.6l1.9-1.1" />
-        </svg>
-      ),
-    },
-  ]
+export function MonthNav({
+  month,
+  onMonth,
+  currentMonth,
+  children,
+}: {
+  month: string
+  onMonth: (m: string) => void
+  currentMonth?: string
+  children?: ReactNode
+}) {
   return (
-    <nav className="tabbar" aria-label="主导航">
-      {items.map((it) => (
-        <button key={it.id} className={tab === it.id ? 'active' : ''} aria-current={tab === it.id ? 'page' : undefined} onClick={() => onTab(it.id)}>
-          {it.icon}
-          <span>{it.label}</span>
+    <div className="toolbar" role="group" aria-label="月份选择">
+      <button type="button" className="month-nav" aria-label="上一月" onClick={() => onMonth(shiftMonth(month, -1))}>
+        ‹
+      </button>
+      <span className="month-label num">{monthLabel(month)}</span>
+      <button type="button" className="month-nav" aria-label="下一月" onClick={() => onMonth(shiftMonth(month, 1))}>
+        ›
+      </button>
+      {currentMonth && month !== currentMonth && (
+        <button type="button" className="link-btn month-jump" onClick={() => onMonth(currentMonth)}>
+          回本月
         </button>
-      ))}
-    </nav>
+      )}
+      {children}
+    </div>
   )
+}
+
+/* ---------------- 月结横带 ---------------- */
+
+export function BalanceBand({
+  income,
+  expense,
+  balance,
+  note,
+}: {
+  income: number
+  expense: number
+  balance: number
+  note?: string
+}) {
+  return (
+    <section className="balance-band" aria-label="本月结余">
+      <div className="balance-main">
+        <span className="balance-label">本月结余{note ? `（${note}）` : ''}</span>
+        <span className={`balance-figure num${balance < 0 ? ' balance-neg' : ''}`}>
+          {balance < 0 && <span className="dir-sign">−</span>}
+          <span className="unit">¥</span>
+          {centsToYuan(Math.abs(balance))}
+        </span>
+      </div>
+      <div className="side-figures">
+        <div className="side-figure">
+          <span className="balance-label">收入</span>
+          <span className="figure num figure-income">+{centsToYuan(income)}</span>
+        </div>
+        <div className="side-figure">
+          <span className="balance-label">支出</span>
+          <span className="figure num amount-neg">−{centsToYuan(expense)}</span>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+/* ---------------- 金额 ---------------- */
+
+export function Amount({ cents, direction }: { cents: number; direction: Direction }) {
+  const cls = direction === 'income' ? 'amount-pos' : 'amount-neg'
+  const sign = direction === 'income' ? '+' : '−'
+  return (
+    <span className={`num ${cls}`}>
+      <span className="dir-sign">{sign}</span>
+      <span className="unit-cny">¥</span>
+      {centsToYuan(cents)}
+    </span>
+  )
+}
+
+/* ---------------- 反馈态 ---------------- */
+
+export function SkeletonLine({ w, h = 16 }: { w: number; h?: number }) {
+  return <div className="skeleton" style={{ width: w, height: h }} aria-hidden="true" />
+}
+
+export function LoadingRow({ label }: { label: string }) {
+  return (
+    <div className="loading-row" role="status">
+      <span>{label}</span>
+    </div>
+  )
+}
+
+export function EmptyState({ title, hint, action }: { title: string; hint?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="empty-state">
+      <div className="empty-title">{title}</div>
+      {hint && <div className="empty-hint">{hint}</div>}
+      {action}
+    </div>
+  )
+}
+
+export function ErrorBlock({ message, onRetry }: { message: string; onRetry?: () => void }) {
+  return (
+    <div className="error-block" role="alert">
+      <span>{message}</span>
+      {onRetry && (
+        <button type="button" className="link-btn" onClick={onRetry}>
+          重试
+        </button>
+      )}
+    </div>
+  )
+}
+
+/* ---------------- 串行轮询：页面可见才跑，卸载即停 ---------------- */
+
+export function usePolling(fn: () => Promise<void>, intervalMs: number, enabled: boolean) {
+  const fnRef = useRef(fn)
+  fnRef.current = fn
+  useEffect(() => {
+    if (!enabled) return
+    let stopped = false
+    let timer: number | undefined
+    let running = false
+    const tick = async () => {
+      if (stopped || running) return
+      running = true
+      try {
+        await fnRef.current()
+      } catch {
+        /* 瞬时错误由调用方处理，轮询继续 */
+      } finally {
+        running = false
+      }
+      if (!stopped) timer = window.setTimeout(() => void tick(), intervalMs)
+    }
+    void tick()
+    return () => {
+      stopped = true
+      if (timer !== undefined) window.clearTimeout(timer)
+    }
+  }, [enabled, intervalMs])
 }

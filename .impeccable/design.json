@@ -1,159 +1,117 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-06T02:03:16Z",
+  "generatedAt": "2026-12-09T13:45:00Z",
   "title": "Design System: TallyBook",
   "extensions": {
     "colorMeta": {
-      "bg": { "role": "neutral", "displayName": "Grouped Background", "canonical": "#f2f2f7", "dark": "#000000", "tonalRamp": ["#0e0e10", "#1c1c1e", "#2c2c2e", "#48484a", "#6d6d72", "#aeaeb2", "#d1d1d6", "#f2f2f7"] },
-      "bg-elevated": { "role": "neutral", "displayName": "Card White", "canonical": "#ffffff", "dark": "#1c1c1e", "tonalRamp": ["#1c1c1e", "#2c2c2e", "#3a3a3c", "#545456", "#8e8e93", "#c7c7cc", "#e5e5ea", "#ffffff"] },
-      "sheet-bg": { "role": "neutral", "displayName": "Sheet Ground", "canonical": "#f2f2f7", "dark": "#1c1c1e", "tonalRamp": ["#1c1c1e", "#2c2c2e", "#48484a", "#6d6d72", "#8e8e93", "#c7c7cc", "#e5e5ea", "#f2f2f7"] },
-      "label": { "role": "neutral", "displayName": "Primary Label", "canonical": "#1c1c1e", "dark": "#f2f2f7", "tonalRamp": ["#1c1c1e", "#2c2c2e", "#3a3a3c", "#48484a", "#6d6d72", "#8e8e93", "#c7c7cc", "#f2f2f7"] },
-      "label-secondary": { "role": "neutral", "displayName": "Secondary Label", "canonical": "#6d6d72", "dark": "#98989e", "tonalRamp": ["#1c1c1e", "#2c2c2e", "#3a3a3c", "#48484a", "#6d6d72", "#98989e", "#c7c7cc", "#f2f2f7"] },
-      "label-tertiary": { "role": "neutral", "displayName": "Tertiary Label", "canonical": "#aeaeb2", "dark": "#7c7c80", "tonalRamp": ["#3a3a3c", "#48484a", "#636366", "#7c7c80", "#aeaeb2", "#c7c7cc", "#d1d1d6", "#e5e5ea"] },
-      "separator": { "role": "neutral", "displayName": "Hairline Separator", "canonical": "rgba(60, 60, 67, 0.12)", "dark": "rgba(84, 84, 88, 0.6)", "tonalRamp": ["#1c1c1e", "#2c2c2e", "#3a3a3c", "#48484a", "#6d6d72", "#8e8e93", "#c7c7cc", "#e5e5ea"] },
-      "fill": { "role": "neutral", "displayName": "Fill 12%", "canonical": "rgba(120, 120, 128, 0.12)", "dark": "rgba(120, 120, 128, 0.24)", "tonalRamp": ["#1c1c1e", "#2c2c2e", "#3a3a3c", "#48484a", "#787880", "#8e8e93", "#a8a8ad", "#c7c7cc"] },
-      "fill-2": { "role": "neutral", "displayName": "Fill 8%", "canonical": "rgba(120, 120, 128, 0.08)", "dark": "rgba(120, 120, 128, 0.16)", "tonalRamp": ["#1c1c1e", "#2c2c2e", "#3a3a3c", "#545456", "#787880", "#9a9aa0", "#b8b8bf", "#d5d5da"] },
-      "blue": { "role": "primary", "displayName": "System Blue", "canonical": "#007aff", "dark": "#0a84ff", "tonalRamp": ["#003a8c", "#0051b4", "#0062cc", "#007aff", "#3d95ff", "#6db1ff", "#9ccaff", "#cce4ff"] },
-      "blue-text": { "role": "primary", "displayName": "Accessible Blue", "canonical": "#0062cc", "dark": "#6db1ff", "tonalRamp": ["#00254d", "#003a8c", "#0062cc", "#007aff", "#3d95ff", "#6db1ff", "#9ccaff", "#e0efff"] },
-      "green": { "role": "semantic", "displayName": "System Green", "canonical": "#34c759", "dark": "#30d158", "tonalRamp": ["#0a4d1e", "#117a33", "#177a33", "#34c759", "#5bda7e", "#84e49e", "#adeebe", "#d6f6df"] },
-      "green-text": { "role": "semantic", "displayName": "Accessible Green", "canonical": "#177a33", "dark": "#5bda7e", "tonalRamp": ["#052d12", "#0f5b26", "#177a33", "#2ea24a", "#34c759", "#5bda7e", "#9debb2", "#dcf7e3"] },
-      "red": { "role": "semantic", "displayName": "System Red", "canonical": "#ff3b30", "dark": "#ff453a", "tonalRamp": ["#7a0d08", "#a8150e", "#d70015", "#ff3b30", "#ff6961", "#ff7a72", "#ffa49f", "#ffd4d1"] },
-      "red-text": { "role": "semantic", "displayName": "Accessible Red", "canonical": "#d70015", "dark": "#ff7a72", "tonalRamp": ["#4d0309", "#8f0210", "#d70015", "#ff3b30", "#ff6961", "#ff7a72", "#ffb3ae", "#ffe0dd"] }
+      "surface": { "role": "neutral", "displayName": "纸白页面底", "canonical": "#f7f5ef", "dark": "#191e1c", "tonalRamp": ["#191e1c", "#222724", "#2d3530", "#444d47", "#626b63", "#a4afa6", "#d9d4c9", "#f7f5ef"] },
+      "surface-container": { "role": "neutral", "displayName": "面板白", "canonical": "#fffdfa", "dark": "#222724", "tonalRamp": ["#172921", "#222724", "#2b3d37", "#3d4a44", "#626b63", "#c1c9bf", "#eaece5", "#fffdfa"] },
+      "surface-muted": { "role": "neutral", "displayName": "月结浅带", "canonical": "#eeeae1", "dark": "#2d3530", "tonalRamp": ["#191e1c", "#222724", "#2d3530", "#444d47", "#626b63", "#a4afa6", "#d9d4c9", "#eeeae1"] },
+      "on-surface": { "role": "neutral", "displayName": "墨色主文字", "canonical": "#232a27", "dark": "#eaece5", "tonalRamp": ["#191e1c", "#232a27", "#3d4a44", "#4d5751", "#626b63", "#a4afa6", "#c1c9bf", "#eaece5"] },
+      "on-surface-variant": { "role": "neutral", "displayName": "说明文字", "canonical": "#4d5751", "dark": "#c1c9bf" },
+      "on-surface-tertiary": { "role": "neutral", "displayName": "编号与时间", "canonical": "#626b63", "dark": "#a4afa6" },
+      "outline-variant": { "role": "neutral", "displayName": "分隔线", "canonical": "#d9d4c9", "dark": "#444d47" },
+      "control-border": { "role": "neutral", "displayName": "控件边线", "canonical": "#827d71", "dark": "#818d84" },
+      "primary": { "role": "primary", "displayName": "青墨强调", "canonical": "#23645c", "dark": "#8dcdc0", "tonalRamp": ["#0f2f2a", "#17453f", "#23645c", "#2f7d72", "#486e64", "#82af9f", "#8dcdc0", "#c3e4dc"] },
+      "surface-selected": { "role": "primary", "displayName": "选中背景", "canonical": "#e2eee8", "dark": "#2b3d37" },
+      "chart-fill": { "role": "primary", "displayName": "分类条填充", "canonical": "#486e64", "dark": "#82af9f" },
+      "income-text": { "role": "semantic", "displayName": "收入数字", "canonical": "#326448", "dark": "#96c9a8" },
+      "warning-text": { "role": "semantic", "displayName": "待处理", "canonical": "#865317", "dark": "#e4bd7d" },
+      "error-text": { "role": "semantic", "displayName": "错误与破坏性", "canonical": "#9d4037", "dark": "#f3a6a0" }
     },
     "typographyMeta": {
-      "display": { "displayName": "Large Title", "purpose": "One per page: 流水 / 月度概览 / 设置. iOS large-title voice." },
-      "headline": { "displayName": "Headline", "purpose": "Every 'value voice': amounts, capsule values, sheet titles, section headings, primary button." },
-      "body": { "displayName": "Body", "purpose": "Row titles, row values, inputs; 16px floor prevents iOS focus zoom." },
-      "subtitle": { "displayName": "Subtitle", "purpose": "Month switcher row, segmented control labels, share-bar category names." },
-      "label": { "displayName": "Label", "purpose": "Meta lines (分类 · 支付方式 · #编号), field labels, day subtotals, notes." },
-      "caption": { "displayName": "Caption", "purpose": "Capsule labels, currency suffix 元, badges." },
-      "micro": { "displayName": "Micro", "purpose": "Tab bar text only — the sole 11px in the system." }
+      "display": { "displayName": "页面标题", "purpose": "每页唯一主标题：手机 26/34、桌面 32/40，700。" },
+      "balance": { "displayName": "结余大数字", "purpose": "月结横带唯一大数字：手机 32/40、桌面 44/52，700，tabular-nums；超长按 44→36→28→20 降档。" },
+      "section": { "displayName": "区块标题", "purpose": "表单区块、分类组：18/26，600。" },
+      "body": { "displayName": "正文", "purpose": "行标题、输入、按钮基线：16/24（16px 防 iOS 聚焦缩放）。" },
+      "sub": { "displayName": "标签", "purpose": "字段标签、日组标题、说明：14/20。" },
+      "micro": { "displayName": "编号与时间", "purpose": "编号、时刻、最浅元信息：12/18——全系统最小字号。" }
     },
     "shadows": [
-      { "name": "sheet-lift", "value": "0 -8px 40px rgba(0, 0, 0, 0.18)", "darkValue": "0 -8px 40px rgba(0, 0, 0, 0.55)", "purpose": "Bottom Sheet only: upward diffuse shadow marking overlay identity. Never on cards or rows." },
-      { "name": "fab-glow", "value": "0 4px 16px rgba(0, 122, 255, 0.4)", "darkValue": "0 4px 16px rgba(0, 0, 0, 0.55)", "purpose": "FAB only — the sole tinted shadow; dark mode collapses it to neutral depth (no blue halo)." },
-      { "name": "tabbar-glass", "value": "backdrop-filter: blur(20px); background: color-mix(in srgb, var(--bg-elevated) 88%, transparent); border-top: 1px solid var(--separator)", "purpose": "Depth via translucency, not shadow: the fixed tab bar floats over the ledger." }
+      { "name": "overlay-lift", "value": "0 12px 32px rgba(24, 30, 27, 0.24)", "darkValue": "0 12px 32px rgba(0, 0, 0, 0.55)", "purpose": "覆盖层唯一阴影：确认框与编辑面板（14px 圆角）。平面内容永不投影。" }
     ],
     "motion": [
-      { "name": "immediate-state", "value": "no global transitions; states switch instantly", "purpose": "Default grammar: figures recalculate live; the ledger is alive in data, not in decoration." },
-      { "name": "press-opacity", "value": "active: opacity 0.85 (primary button) / scale 0.96 (FAB)", "purpose": "Press feedback via opacity/scale, never color shifts." },
-      { "name": "reduced-motion-kill-switch", "value": "@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }", "purpose": "One-rule cutoff for all motion." }
+      { "name": "immediate-state", "value": "no global transitions; states switch instantly", "purpose": "默认语法：数字即时重算；动效只用于切换与面板反馈，约 120–180ms。" },
+      { "name": "reduced-motion-kill-switch", "value": "@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }", "purpose": "减少动态效果设置下一刀切。" }
     ],
     "breakpoints": [
-      { "name": "widen", "value": "min-width: 700px — page 640→720px, large title 32→36px; widen only, never reflow", "purpose": "Desktop is a magnification of the phone column, per the mobile-first principle." }
+      { "name": "reading", "value": "600–1023px：页边距 24、读取列 ≤760px、手机阅读顺序纵排", "purpose": "中屏保持单列阅读动线。" },
+      { "name": "grid", "value": "≥1024px：1120px 全站网格；流水=主账列+272px 月结列；概览并列收支；设置目录两列、子页 192px 目录+正文（表单 ≤640px）", "purpose": "桌面重排而非加宽：完整字段列与上下文。" }
     ]
   },
   "components": [
     {
-      "name": "Grouped List Card + Row",
-      "kind": "card",
-      "refersTo": "group-card",
-      "description": "The system's skeleton: white 12px card on grouped grey, inset 1px hairlines, flat (no shadow, no border).",
-      "html": "<div class=\"ds-group\">\n  <div class=\"ds-row\">\n    <span class=\"ds-dot\"></span>\n    <div class=\"ds-main\">\n      <div class=\"ds-title\">午饭</div>\n      <div class=\"ds-sub\">餐饮 · 微信 · # 12</div>\n    </div>\n    <div class=\"ds-trailing\"><span class=\"ds-amount ds-num\">−28.50</span></div>\n  </div>\n  <div class=\"ds-row\">\n    <span class=\"ds-dot\"></span>\n    <div class=\"ds-main\">\n      <div class=\"ds-title\">工资</div>\n      <div class=\"ds-sub\">收入 · # 13</div>\n    </div>\n    <div class=\"ds-trailing\"><span class=\"ds-amount ds-num ds-income\"><span class=\"ds-sign\">+</span>5,000.00</span></div>\n  </div>\n</div>",
-      "css": ".ds-group { background: #ffffff; border-radius: 12px; overflow: hidden; }\n.ds-row { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 16px; position: relative; font-size: 16px; color: #1c1c1e; }\n.ds-row + .ds-row::before { content: ''; position: absolute; top: 0; left: 16px; right: 0; height: 1px; background: rgba(60, 60, 67, 0.12); }\n.ds-dot { width: 10px; height: 10px; border-radius: 50%; background: rgba(120, 120, 128, 0.12); flex-shrink: 0; }\n.ds-main { flex: 1; min-width: 0; }\n.ds-title { font-size: 16px; }\n.ds-sub { font-size: 13px; color: #6d6d72; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.ds-trailing { text-align: right; flex-shrink: 0; }\n.ds-num { font-variant-numeric: tabular-nums; }\n.ds-amount { font-size: 17px; font-weight: 600; color: #1c1c1e; }\n.ds-income { color: #177a33; }\n.ds-sign { font-weight: 600; margin-right: 1px; }\n.ds-row:hover { background: rgba(120, 120, 128, 0.04); }\n.ds-row:focus-visible { outline: 2px solid #007aff; outline-offset: 2px; border-radius: 4px; }"
+      "name": "月结横带 Balance Band",
+      "kind": "custom",
+      "refersTo": "balance-band",
+      "description": "签名组件：细线边界浅色带上，结余是唯一大数字，右侧收入/支出两个对齐支持数字；负结余带减号并用 error-text。",
+      "html": "<section class=\"ds-band\">\n  <div class=\"ds-band-main\"><span class=\"ds-band-label\">本月结余</span><span class=\"ds-band-figure ds-num\">−<span>¥</span>383.01</span></div>\n  <div class=\"ds-band-side\"><div><span class=\"ds-band-label\">收入</span><span class=\"ds-num ds-income\">+0.00</span></div><div><span class=\"ds-band-label\">支出</span><span class=\"ds-num\">−383.01</span></div></div>\n</section>",
+      "css": ".ds-band { display: flex; flex-wrap: wrap; gap: 8px 32px; border: 1px solid #d9d4c9; background: #eeeae1; border-radius: 10px; padding: 16px 24px; }\n.ds-band-label { font-size: 14px; color: #4d5751; display: block; }\n.ds-band-figure { font-size: 44px; line-height: 52px; font-weight: 700; font-variant-numeric: tabular-nums; color: #9d4037; }\n.ds-band-figure span { font-size: 16px; font-weight: 500; color: #4d5751; }\n.ds-band-side { display: flex; gap: 32px; align-items: baseline; }\n.ds-income { color: #326448; }"
     },
     {
-      "name": "Month Capsule",
-      "kind": "custom",
-      "refersTo": "capsule",
-      "description": "Signature stat capsule: label in secondary grey, tabular value 17px/600, semantic color only on the number.",
-      "html": "<div class=\"ds-capsules\">\n  <div class=\"ds-capsule\"><div class=\"ds-cap-label\">支出</div><div class=\"ds-cap-value ds-num\">1,234.56<span class=\"ds-cap-cur\">元</span></div></div>\n  <div class=\"ds-capsule\"><div class=\"ds-cap-label\">收入</div><div class=\"ds-cap-value ds-cap-income ds-num\">8,000.00<span class=\"ds-cap-cur\">元</span></div></div>\n  <div class=\"ds-capsule\"><div class=\"ds-cap-label\">结余</div><div class=\"ds-cap-value ds-num\">6,765.44<span class=\"ds-cap-cur\">元</span></div></div>\n</div>",
-      "css": ".ds-capsules { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }\n.ds-capsule { background: #ffffff; border-radius: 12px; padding: 10px 12px; }\n.ds-cap-label { font-size: 12px; color: #6d6d72; }\n.ds-cap-value { font-size: 17px; font-weight: 600; margin-top: 2px; color: #1c1c1e; font-variant-numeric: tabular-nums; }\n.ds-cap-income { color: #177a33; }\n.ds-cap-cur { font-size: 12px; font-weight: 400; color: #6d6d72; margin-left: 2px; }"
+      "name": "账页行 Txn Row",
+      "kind": "list",
+      "refersTo": "txn-row",
+      "description": "签名组件：桌面四列（编号/事项/时刻/金额）右对齐竖直基线；手机两列；撤销行灰化+删除线+已撤销 chip，保留原编号。",
+      "html": "<button class=\"ds-txn\"><span class=\"ds-txn-seq ds-num\">#106</span><span class=\"ds-txn-main\"><span class=\"ds-txn-note\">电影票</span><span class=\"ds-txn-sub\">娱乐，微信 · 20:00</span></span><span class=\"ds-txn-time ds-num\">20:00</span><span class=\"ds-txn-amount ds-num\"><span>−</span><span>¥</span>68.00</span></button>",
+      "css": ".ds-txn { display: grid; grid-template-columns: 64px minmax(0,1fr) 88px 144px; column-gap: 16px; align-items: baseline; width: 100%; text-align: left; padding: 8px 4px; border-bottom: 1px solid #d9d4c9; background: none; border-top: none; border-left: none; border-right: none; font: inherit; color: inherit; cursor: pointer; }\n.ds-txn:hover { background: rgba(35,42,39,0.04); }\n.ds-txn-seq { font-size: 12px; color: #626b63; }\n.ds-txn-note { display: block; font-weight: 550; }\n.ds-txn-sub { display: block; font-size: 14px; color: #626b63; }\n.ds-txn-amount { text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }\n.ds-txn-amount span { color: #4d5751; font-size: 0.8em; }"
     },
     {
       "name": "Primary Button",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "Full-width system-blue submit; press = opacity, never color change.",
-      "html": "<button class=\"ds-primary-btn\">记一笔</button>",
-      "css": ".ds-primary-btn { width: 100%; min-height: 48px; border-radius: 12px; background: #007aff; color: #fff; font-size: 17px; font-weight: 600; border: none; cursor: pointer; }\n.ds-primary-btn:hover { opacity: 0.92; }\n.ds-primary-btn:active { opacity: 0.85; }\n.ds-primary-btn:disabled { opacity: 0.4; cursor: default; }\n.ds-primary-btn:focus-visible { outline: 2px solid #007aff; outline-offset: 2px; border-radius: 12px; }"
+      "description": "青墨填充按钮（唯一强调）：8px 圆角、44 高；单个任务区只有一个。",
+      "html": "<button class=\"ds-btn\">记一笔</button>",
+      "css": ".ds-btn { min-height: 44px; padding: 0 16px; border-radius: 8px; border: none; background: #23645c; color: #fffdfa; font: inherit; font-weight: 600; cursor: pointer; }\n.ds-btn:hover { filter: brightness(1.1); }\n.ds-btn:disabled { opacity: 0.45; cursor: default; }\n.ds-btn:focus-visible { outline: 2px solid #23645c; outline-offset: 2px; }"
     },
     {
-      "name": "Input Field (on group card)",
+      "name": "Field（标签置顶）",
       "kind": "input",
-      "refersTo": "input-in-group",
-      "description": "Borderless fill-contrast field: 8% grey fill when embedded in a white card; 16px text prevents iOS focus zoom.",
-      "html": "<div class=\"ds-field\"><div class=\"ds-field-label\">金额（元）</div><input class=\"ds-input ds-num\" inputmode=\"decimal\" placeholder=\"0.00\" /></div>",
-      "css": ".ds-field { margin-bottom: 14px; }\n.ds-field-label { font-size: 13px; color: #6d6d72; margin-bottom: 6px; }\n.ds-input { width: 100%; min-height: 44px; padding: 10px 12px; border-radius: 10px; border: none; background: rgba(120, 120, 128, 0.08); font-size: 16px; color: #1c1c1e; caret-color: #0062cc; font-variant-numeric: tabular-nums; }\n.ds-input::placeholder { color: #aeaeb2; }\n.ds-input:focus-visible { outline: 2px solid #007aff; outline-offset: 2px; }"
+      "refersTo": "field",
+      "description": "标签置顶、输入左对齐；细边线控件（control-border）；错误经 aria-describedby 就近显示。",
+      "html": "<div class=\"ds-field\"><label class=\"ds-field-label\" for=\"f\">金额（元）</label><input id=\"f\" class=\"ds-input ds-num\" inputmode=\"decimal\" placeholder=\"0.00\" /><p class=\"ds-help\">按 ¥28.50 保存</p></div>",
+      "css": ".ds-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 16px; }\n.ds-field-label { font-size: 14px; color: #4d5751; }\n.ds-input { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid #827d71; border-radius: 8px; background: #fffdfa; color: #232a27; font: inherit; text-align: left; }\n.ds-help { font-size: 12px; color: #626b63; margin: 0; }"
     },
     {
-      "name": "Segmented Control",
-      "kind": "chip",
-      "refersTo": "segmented-control",
-      "description": "iOS-style two-segment toggle (支出/收入): fill track, active segment lifts to card white.",
-      "html": "<div class=\"ds-seg\" role=\"tablist\" aria-label=\"收支方向\">\n  <button class=\"ds-seg-btn ds-active\" role=\"tab\" aria-selected=\"true\">支出</button>\n  <button class=\"ds-seg-btn\" role=\"tab\" aria-selected=\"false\">收入</button>\n</div>",
-      "css": ".ds-seg { display: grid; grid-template-columns: 1fr 1fr; background: rgba(120, 120, 128, 0.12); border-radius: 10px; padding: 2px; }\n.ds-seg-btn { min-height: 40px; border-radius: 8px; font-size: 15px; color: #6d6d72; background: none; border: none; cursor: pointer; }\n.ds-seg-btn:hover { color: #1c1c1e; }\n.ds-active { background: #ffffff; color: #1c1c1e; font-weight: 600; }\n.ds-seg-btn:focus-visible { outline: 2px solid #007aff; outline-offset: 2px; }"
-    },
-    {
-      "name": "Bottom Sheet",
+      "name": "分类占比条 Bar Row",
       "kind": "custom",
-      "refersTo": "bottom-sheet",
-      "description": "Signature overlay: grabber, centered header (取消 left, title center), upward diffuse shadow, 16px top corners.",
-      "html": "<div class=\"ds-backdrop\">\n  <div class=\"ds-sheet\" role=\"dialog\" aria-modal=\"true\" aria-label=\"记一笔\">\n    <div class=\"ds-grabber\"></div>\n    <div class=\"ds-sheet-header\">\n      <button class=\"ds-cancel\">取消</button>\n      <div class=\"ds-sheet-title\">记一笔</div>\n      <span class=\"ds-spacer\"></span>\n    </div>\n    <div class=\"ds-sheet-body\">方向 / 金额 / 分类 / 日期 / 备注 + 主按钮</div>\n  </div>\n</div>",
-      "css": ".ds-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.4); display: flex; align-items: flex-end; justify-content: center; }\n.ds-sheet { background: #f2f2f7; width: 100%; max-width: 640px; border-radius: 16px 16px 0 0; padding: 12px 16px 20px; box-shadow: 0 -8px 40px rgba(0, 0, 0, 0.18); max-height: 88vh; overflow-y: auto; }\n.ds-grabber { width: 36px; height: 5px; border-radius: 3px; background: #aeaeb2; margin: 2px auto 10px; }\n.ds-sheet-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }\n.ds-cancel { color: #0062cc; font-size: 16px; min-height: 44px; padding: 0 4px; background: none; border: none; cursor: pointer; }\n.ds-cancel:hover { opacity: 0.7; }\n.ds-cancel:focus-visible { outline: 2px solid #007aff; outline-offset: 2px; border-radius: 4px; }\n.ds-sheet-title { font-size: 17px; font-weight: 600; color: #1c1c1e; }\n.ds-spacer { width: 44px; }\n.ds-sheet-body { font-size: 16px; color: #1c1c1e; }"
-    },
-    {
-      "name": "Tab Bar",
-      "kind": "nav",
-      "refersTo": null,
-      "description": "Fixed bottom bar: 20px blur glass at 88% card white, 1.8-stroke currentColor SVG icons, 11px labels, active = text blue.",
-      "html": "<nav class=\"ds-tabbar\" aria-label=\"主导航\">\n  <button class=\"ds-tab ds-tab-active\">\n    <svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M4 6h16M4 12h16M4 18h10\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>\n    <span>流水</span>\n  </button>\n  <button class=\"ds-tab\">\n    <svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M5 20V10M12 20V4M19 20v-8\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>\n    <span>概览</span>\n  </button>\n  <button class=\"ds-tab\">\n    <svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><circle cx=\"12\" cy=\"12\" r=\"3.2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\"/><path d=\"M12 3v2.2M12 18.8V21M4.2 7.5l1.9 1.1M17.9 15.4l1.9 1.1M4.2 16.5l1.9-1.1M17.9 8.6l1.9-1.1\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>\n    <span>设置</span>\n  </button>\n</nav>",
-      "css": ".ds-tabbar { display: flex; background: color-mix(in srgb, #ffffff 88%, transparent); backdrop-filter: blur(20px); border-top: 1px solid rgba(60, 60, 67, 0.12); }\n.ds-tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 0 6px; min-height: 48px; color: #aeaeb2; font-size: 11px; background: none; border: none; cursor: pointer; }\n.ds-tab svg { width: 24px; height: 24px; }\n.ds-tab-active { color: #0062cc; }\n.ds-tab:hover { color: #6d6d72; }\n.ds-tab-active:hover { color: #0062cc; }\n.ds-tab:focus-visible { outline: 2px solid #007aff; outline-offset: -2px; }"
-    },
-    {
-      "name": "FAB",
-      "kind": "button",
-      "refersTo": "fab",
-      "description": "56px system-blue circle with a '+' glyph, blue glow in light / neutral depth in dark; opens the entry sheet.",
-      "html": "<button class=\"ds-fab\" aria-label=\"记一笔\">+</button>",
-      "css": ".ds-fab { width: 56px; height: 56px; border-radius: 50%; background: #007aff; color: #fff; font-size: 28px; line-height: 1; display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 16px rgba(0, 122, 255, 0.4); border: none; cursor: pointer; }\n.ds-fab:hover { box-shadow: 0 6px 20px rgba(0, 122, 255, 0.45); }\n.ds-fab:active { transform: scale(0.96); }\n.ds-fab:focus-visible { outline: 2px solid #007aff; outline-offset: 2px; }"
-    },
-    {
-      "name": "Category Share Bar",
-      "kind": "custom",
-      "refersTo": null,
-      "description": "The system's only chart: 8px rounded bar per category, expense fills blue / income fills green, normalized to max, 4% floor.",
-      "html": "<div class=\"ds-share-row\">\n  <span class=\"ds-share-name\">餐饮</span>\n  <div class=\"ds-share-bar\"><div class=\"ds-share-fill\" style=\"width: 72%\"></div></div>\n  <span class=\"ds-share-amount ds-num\">860.00（23笔）</span>\n</div>\n<div class=\"ds-share-row\">\n  <span class=\"ds-share-name\">交通</span>\n  <div class=\"ds-share-bar\"><div class=\"ds-share-fill\" style=\"width: 12%\"></div></div>\n  <span class=\"ds-share-amount ds-num\">142.50（9笔）</span>\n</div>",
-      "css": ".ds-share-row { display: flex; align-items: center; gap: 10px; min-height: 44px; }\n.ds-share-name { width: 72px; font-size: 15px; flex-shrink: 0; color: #1c1c1e; }\n.ds-share-bar { flex: 1; height: 8px; border-radius: 4px; background: rgba(120, 120, 128, 0.08); overflow: hidden; }\n.ds-share-fill { height: 100%; border-radius: 4px; background: #007aff; }\n.ds-share-amount { font-size: 14px; text-align: right; flex-shrink: 0; color: #1c1c1e; font-variant-numeric: tabular-nums; }"
+      "refersTo": "bar-row",
+      "description": "名称+金额（上行）、轨道+填充（中行，真实占比）、笔数+占比（下行右对齐）；双组同色以标题区分收支。",
+      "html": "<li class=\"ds-bar\"><div class=\"ds-bar-line\"><span class=\"ds-bar-name\">餐饮</span><span class=\"ds-bar-amount ds-num\">340.01</span></div><div class=\"ds-bar-track\"><div class=\"ds-bar-fill\" style=\"width:88.8%\"></div></div><div class=\"ds-bar-meta\"><span>5 笔</span><span class=\"ds-num\">88.8%</span></div></li>",
+      "css": ".ds-bar { padding: 12px 0; border-bottom: 1px solid #d9d4c9; }\n.ds-bar-line { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; }\n.ds-bar-amount { font-weight: 650; font-variant-numeric: tabular-nums; }\n.ds-bar-track { height: 10px; border-radius: 999px; background: #eeeae1; border: 1px solid #d9d4c9; overflow: hidden; margin: 4px 0; }\n.ds-bar-fill { height: 100%; background: #486e64; border-radius: 999px; }\n.ds-bar-meta { display: flex; justify-content: space-between; font-size: 14px; color: #626b63; }"
     }
   ],
   "narrative": {
-    "northStar": "一本安静的账（The Quiet Ledger）",
-    "overview": "TallyBook 的视觉系统是一口 iOS 系统应用的账本声口：中性灰阶托底，白色分组卡片承载内容，唯一一枚系统蓝负责\"可操作\"。它把\"流水列表 + 月结 + 分类占比\"这个记账品类最朴素的骨架执行到极致的干净与可信——这是用户拍板的类别标准（工艺基准：随手记/钱迹的品类成熟度 × iOS 系统应用的克制），明确拒绝主题化装饰与仪表盘堆砌。\n\n可信来自机制而非风格：所有数字以 tabular-nums 对齐成列；收/支方向永远\"符号＋颜色\"双编码（＋/− 前缀搭配绿/红），撤销的行不被删除——灰化、加删除线、保留\"# 编号\"，账本不撒谎；小号彩色文字一律用加深的 *-text 变体保住白底 ≥4.5:1。深度是配给的：卡片与行完全平面，阴影只属于覆盖层（Bottom Sheet 的上行弥散影、FAB 的柔光）与标签栏的毛玻璃。\n\n密度是工具的密度：52px 最小行高、按日分组、日头带当日净额；三页单列 640px，桌面只是加宽、不是重排。动效几乎为零——状态即时切换，prefers-reduced-motion 下其余动画一刀切。\"这本账是活的\"指数据即时重算，不是界面表演。",
+    "northStar": "一本用于核账的数字账册（The Paper Ledger）",
+    "overview": "TallyBook 的视觉世界是纸白与墨色的账册：纸白底（#f7f5ef）、墨灰排版、唯一低饱和青墨（#23645c）负责一切\"可操作\"。接近账册的特征来自机制——行基线、日期分组、#编号、金额的竖直基线与等宽数字，而非卡片、阴影或毛玻璃。层级由实底顶栏、稳定的导航下缘与日组分隔线承担；月结是一条细线边界的浅色带，结余是页上唯一大数字。桌面重排为完整字段列（编号/事项/时刻/金额 + 272px 月结右列），手机保持紧凑两列。微信负责随手记，网页负责按编号核对、修正和查看月结——界面把\"核账\"这个任务放在第一性。",
     "keyCharacteristics": [
-      "中性灰阶 + 唯一系统蓝（#007aff，小字用加深变体 #0062cc）；支出红、收入绿只落在数字、符号、状态点与数据条上",
-      "iOS 分组列表语法：#f2f2f7 底 + 白色 12px 圆角卡片 + 左缩进 1px 发丝分隔线，无阴影、无描边",
-      "系统字体栈就是身份本身（iOS 品类基准的 deliberate 选择）；一切数字 tabular-nums",
-      "深度配给制：仅 Bottom Sheet 上行弥散影、FAB 柔光（暗色转中性）、标签栏 20px 毛玻璃三处",
-      "半径词汇 4/6/8/10/12/16 + 正圆（FAB、状态点）；触控目标 ≥44px，env(safe-area-inset-bottom) 全程让位",
-      "暗色跟随系统（prefers-color-scheme + html[data-theme='dark'] 镜像，?theme=dark 强制），全部 token 整体换挡为暗色值"
+      "纸白 surface + 墨灰文字 + 唯一青墨强调（#23645c / 暗色 #8dcdc0）",
+      "实底顶栏三文字链接，当前入口字重+下划线；无底部标签栏、无 FAB、无滚动替换标题",
+      "金额统一 ¥+千分位+两位小数，.num 等宽对齐；方向永远符号＋颜色双编码",
+      "撤销行保留原位与编号（灰化+删除线+已撤销 chip），账本不撒谎",
+      "阴影只属于覆盖层（对话框与编辑面板，14px 圆角）；平面内容靠横线与底色显形",
+      "桌面 1120px 网格重排；读取列 ≤760px；触控 ≥44px；?theme=light|dark 验收开关"
     ],
     "rules": [
-      { "name": "The One-Blue Rule", "body": "整个系统只有一枚强调色：系统蓝及其文字变体。强调的稀缺就是它的可用性。", "section": "colors" },
-      { "name": "The Numbers-Wear-Color Rule", "body": "红/绿语义色只落在数字、方向符号、状态点与数据条上，永不上按钮、背景、标签栏或任何外观件；方向永远符号＋颜色双编码，不依赖色觉。", "section": "colors" },
-      { "name": "The Text-Gets-Text-Variants Rule", "body": "彩色文字一律用加深/提亮的 *-text 变体（#0062cc / #177a33 / #d70015），不用原生色直排小字——原色只属于图形（按钮底、条、点、焦点环）。", "section": "colors" },
-      { "name": "The Tabular Ledger Rule", "body": "每一个数字——金额、小计、结余、占比、编号——都必须挂在 .num（tabular-nums）下；列对齐是这本账可信的机械来源。", "section": "typography" },
-      { "name": "The System Voice Rule", "body": "不引入 webfont、不引入展示字体；层级只允许在既有字号/字重台阶上取值，不发明新台阶。", "section": "typography" },
-      { "name": "The Flat Ledger Rule", "body": "卡片与行永远平面——无阴影、无描边；阴影只发给覆盖层（Sheet、FAB）与毛玻璃标签栏。看到卡片投影就是错的。", "section": "elevation" }
+      { "name": "The One-Accent Rule", "body": "唯一强调色是青墨 --primary 及其选中背景；error-text 是角色不是第二强调色。", "section": "colors" },
+      { "name": "The Numbers-Wear-Color Rule", "body": "语义色只落数字、符号、状态标签与数据条；方向永远符号＋颜色双编码；彩色小字走 *-text 变体。", "section": "colors" },
+      { "name": "The Semantic-Variable Rule", "body": "颜色一律引用 tokens.css 语义变量，CSS 不出现裸色值。", "section": "colors" },
+      { "name": "The Tabular Ledger Rule", "body": "每一个数字都挂在 .num 下；列对齐是这本账可信的机械来源。", "section": "typography" },
+      { "name": "The Flat Rule", "body": "平面内容永不投影；阴影只属于对话框与编辑面板。", "section": "elevation" }
     ],
     "dos": [
-      "Do 把系统字体栈当作身份：-apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif——这是 iOS 品类基准的 deliberate 选择。",
-      "Do 给每一个数字挂 .num（tabular-nums）：金额、小计、净额、结余、占比、编号，无一例外。",
-      "Do 方向语义双编码：.dir-sign ＋/− 符号 + 绿/红文字变体；撤销行叠加删除线与\"已撤销\"文字，不依赖色觉。",
-      "Do 小号彩色文字一律用文字变体：蓝 #0062cc、绿 #177a33、红 #d70015（暗色用对应亮变体）。",
-      "Do 主题化浏览器原生面：::selection rgba(0,122,255,0.25)、caret-color/accent-color 蓝系、6px 细滚动条（thumb --fill）。",
-      "Do 保持 :focus-visible 2px 蓝环（offset 2px、4px 圆角）与 prefers-reduced-motion 全禁开关；env(safe-area-inset-bottom) 在页底/标签栏/FAB/Sheet 四处都让位。",
-      "Do 触控目标 ≥44px（标签栏 48、输入 44、主按钮 48、Sheet 取消 44）。"
+      "Do 用语义变量说话；新数值先进 DESIGN.md 再进 CSS。",
+      "Do 给每一个数字挂 .num；金额带 ¥ 与千分位。",
+      "Do 为每项请求安排加载/成功/空/失败/重试；旧数据保留时标明时间或归属。",
+      "Do 保持 :focus-visible 2px 青墨环、env(safe-area-inset-bottom) 让位、prefers-reduced-motion 禁用动效。",
+      "Do 密钥只作为说明（已设置，留空保留），掩码与哨兵值永不进输入框、URL、诊断输出。"
     ],
     "donts": [
-      "Don't 主题化装饰：无季节皮肤、无插画、无渐变、无装饰图形、无品牌染色面——账本是工具。",
-      "Don't 仪表盘堆砌：图表只允许 8px 分类占比条这一种形态；不新增卡片网格、仪表盘组件或第二图表。",
-      "Don't 给卡片或行加阴影、描边（The Flat Ledger Rule）；阴影只属于 Sheet、FAB、毛玻璃标签栏三处。",
-      "Don't 让红/绿落在外观件上：不上按钮、不上背景、不上标签栏、不上胶囊底色；只上数字、符号、状态点、数据条。",
-      "Don't 引入第二强调色；也 Don't 用原生红/绿/蓝直排小字——文字必须走 *-text 变体。",
-      "Don't 用 emoji 或图标字体做图标：chrome 图标一律 24px 内联 SVG、1.8 描边、currentColor；唯一例外是单字符控制符（FAB 的\"+\"、月份行的\"‹ ›\"、保存成功的\"已保存 ✓\"后缀），它们是字符不是图标。",
-      "Don't 使用硬偏移阴影（hard offset drop shadows）；仅有的两枚阴影是 sheet-lift 与 fab-glow。",
-      "Don't 加装饰性动画或全局 transition：状态即时切换，动效预算保留给\"数据即时重算\"。"
+      "Don't 卡片堆叠立层级、毛玻璃、渐变横幅、中点串、全大写 eyebrow、每区块 fade-in-up。",
+      "Don't 悬浮加号按钮、底部标签栏、滚动替换标题——入口在页头与顶栏。",
+      "Don't 红/绿上外观件、第二强调色、裸色值直写 CSS。",
+      "Don't 装饰性动画或全局 transition；状态即时切换。",
+      "Don't window.confirm/window.alert：确认走统一对话框组件。"
     ]
   }
 }

@@ -1,4 +1,17 @@
-import type { Category, Direction, MonthStats, SettingsItem, Transaction, TxnInput } from './types'
+import type {
+  BindStatus,
+  Category,
+  Direction,
+  FailedEvent,
+  MonthStats,
+  Overview,
+  ParseDraft,
+  PendingDraft,
+  SettingsItem,
+  TestLlmResult,
+  Transaction,
+  TxnInput,
+} from './types'
 
 class ApiError extends Error {
   status: number
@@ -27,13 +40,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T
 }
 
+/** 列表响应的 null 归一 */
+function items<T>(d: { items: T[] | null }): T[] {
+  return d.items ?? []
+}
+
 export const api = {
   listTx(month: string, cursor?: number): Promise<{ items: Transaction[]; next_cursor: number }> {
     const q = new URLSearchParams({ month })
     if (cursor !== undefined && cursor > 0) q.set('cursor', String(cursor))
-    return request<{ items: Transaction[]; next_cursor: number }>(`/api/transactions?${q}`).then((d) => ({
-      // 后端空集合返回 null，防御性归一避免迭代崩溃
-      items: d.items ?? [],
+    return request<{ items: Transaction[] | null; next_cursor: number }>(`/api/transactions?${q}`).then((d) => ({
+      items: items(d),
       next_cursor: d.next_cursor ?? 0,
     }))
   },
@@ -56,9 +73,12 @@ export const api = {
   exportCsvUrl(month: string): string {
     return `/api/export.csv?month=${month}`
   },
-  categories(direction?: Direction): Promise<{ items: Category[] }> {
-    const q = direction ? `?direction=${direction}` : ''
-    return request(`/api/categories${q}`)
+  categories(options?: { direction?: Direction; includeDisabled?: boolean }): Promise<Category[]> {
+    const q = new URLSearchParams()
+    if (options?.direction) q.set('direction', options.direction)
+    if (options?.includeDisabled) q.set('include_disabled', '1')
+    const qs = q.toString()
+    return request<{ items: Category[] | null }>(`/api/categories${qs ? `?${qs}` : ''}`).then(items)
   },
   createCategory(direction: Direction, name: string): Promise<Category> {
     return request('/api/categories', { method: 'POST', body: JSON.stringify({ direction, name }) })
@@ -69,28 +89,34 @@ export const api = {
   deleteCategory(id: number): Promise<void> {
     return request(`/api/categories/${id}`, { method: 'DELETE' })
   },
-  settings(): Promise<{ items: SettingsItem[] }> {
-    return request('/api/settings')
+  settings(): Promise<SettingsItem[]> {
+    return request<{ items: SettingsItem[] | null }>('/api/settings').then(items)
   },
-  updateSettings(patch: Record<string, string>): Promise<{ items: SettingsItem[] }> {
-    return request('/api/settings', { method: 'PUT', body: JSON.stringify(patch) })
+  updateSettings(patch: Record<string, string>): Promise<SettingsItem[]> {
+    return request<{ items: SettingsItem[] | null }>('/api/settings', { method: 'PUT', body: JSON.stringify(patch) }).then(items)
   },
-  parseTry(text: string): Promise<Record<string, unknown>> {
+  parseTry(text: string): Promise<ParseDraft> {
     return request('/api/parse-try', { method: 'POST', body: JSON.stringify({ text }) })
   },
-  testLLM(): Promise<{ ok: boolean; latency_ms?: number; intent?: string; items?: number; error?: string }> {
+  testLLM(): Promise<TestLlmResult> {
     return request('/api/settings/test-llm', { method: 'POST' })
   },
   wechatBindStart(): Promise<Blob> {
     return fetch('/api/wechat/bind/start', { method: 'POST' }).then(async (r) => {
       if (!r.ok) {
-        const t = await r.text()
-        throw new Error(t || `HTTP ${r.status}`)
+        let msg = `HTTP ${r.status}`
+        try {
+          const body = await r.json()
+          if (body?.error) msg = body.error
+        } catch {
+          /* 非 JSON */
+        }
+        throw new ApiError(r.status, msg)
       }
       return r.blob()
     })
   },
-  wechatBindStatus(): Promise<{ phase: string; reason?: string; connected: boolean; need_rescan: boolean; last_error?: string }> {
+  wechatBindStatus(): Promise<BindStatus> {
     return request('/api/wechat/bind/status')
   },
   wechatBindVerify(code: string): Promise<void> {
@@ -99,46 +125,25 @@ export const api = {
   wechatUnbind(): Promise<void> {
     return request('/api/wechat/unbind', { method: 'POST' })
   },
-  drafts(): Promise<{ items: { id: number; draft_no: number; text?: string; clarify?: string; kind?: string; raw_text?: string }[] }> {
-    return request('/api/drafts')
+  drafts(): Promise<PendingDraft[]> {
+    return request<{ items: PendingDraft[] | null }>('/api/drafts').then(items)
   },
-  resolveDraft(id: number, input: { direction: string; amount_cents: number; note?: string }): Promise<Transaction> {
+  resolveDraft(
+    id: number,
+    input: { direction: Direction; amount_cents: number; note?: string },
+  ): Promise<Transaction> {
     return request(`/api/drafts/${id}/resolve`, { method: 'POST', body: JSON.stringify(input) })
   },
   cancelDraft(id: number): Promise<void> {
     return request(`/api/drafts/${id}/cancel`, { method: 'POST' })
   },
-  failedEvents(): Promise<{ items: { id: number; text: string; reason: string; retries: number; received_at: string }[] }> {
-    return request('/api/failed-events')
+  failedEvents(): Promise<FailedEvent[]> {
+    return request<{ items: FailedEvent[] | null }>('/api/failed-events').then(items)
   },
   retryEvent(id: number): Promise<void> {
     return request(`/api/failed-events/${id}/retry`, { method: 'POST' })
   },
-  overview(): Promise<{
-    wechat: { connected: boolean; need_rescan: boolean; last_error: string }
-    last_event_at?: string | null
-    pending_events: number
-    pending_drafts: number
-    pending_replies: number
-  }> {
+  overview(): Promise<Overview> {
     return request('/api/overview')
   },
-}
-
-export function centsToYuan(cents: number): string {
-  const sign = cents < 0 ? '-' : ''
-  const v = Math.abs(cents)
-  return `${sign}${Math.floor(v / 100)}.${String(v % 100).padStart(2, '0')}`
-}
-
-export function yuanToCents(yuan: string): number {
-  const v = Number.parseFloat(yuan)
-  if (!Number.isFinite(v)) return NaN
-  return Math.round(v * 100)
-}
-
-export function todayStr(): string {
-  const d = new Date()
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
 }
