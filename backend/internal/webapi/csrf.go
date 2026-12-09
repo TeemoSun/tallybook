@@ -5,10 +5,11 @@ import (
 	"strings"
 )
 
-// secFetchGuard 是 CSRF 纵深防御（计划 §13.3）：变更类方法要求浏览器自动携带的
-// Sec-Fetch-Site: same-origin。反代认证场景下无 session token，这是第二道防线。
-// 非浏览器客户端（curl/CI）没有该头，按计划"缺失时拒绝写操作"处理，
-// 但本机健康检查与 GET/HEAD/OPTIONS 不受影响。
+// secFetchGuard 是 CSRF 纵深防御（计划 §13.3）：变更类方法校验浏览器自动携带的
+// Sec-Fetch-Site，明确 cross-site 一律拒绝。same-origin/same-site/none 放行。
+// 部分浏览器内核（含部分国产壳）在非安全上下文或不支持 Fetch Metadata 时不携带该头，
+// 按"缺失放行"处理：认证边界在反代，本头是纵深防御而非唯一防线；缺失时的 CSRF
+// 风险由"8080 不出公网 + 反代认证"兜底。
 func secFetchGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
@@ -22,8 +23,8 @@ func secFetchGuard(next http.Handler) http.Handler {
 			return
 		}
 		site := r.Header.Get("Sec-Fetch-Site")
-		if site != "same-origin" && site != "none" {
-			// same-site 允许（同站不同子域的部署形态）；cross-site / 缺失拒绝
+		// 明确跨站拒绝；缺失（内核不支持/非安全上下文）放行，见函数注释
+		if site == "cross-site" {
 			writeErr(w, http.StatusForbidden, "跨站写请求被拒绝（Sec-Fetch-Site 校验）")
 			return
 		}

@@ -153,7 +153,8 @@ func TestCSRFGuardRejectsCrossSiteWrite(t *testing.T) {
 	if resp.StatusCode != 403 {
 		t.Fatalf("cross-site write = %d, want 403", resp.StatusCode)
 	}
-	// 缺失该头同样拒绝（非浏览器客户端语义）
+	// 缺失该头放行：部分浏览器内核（非安全上下文/不支持 Fetch Metadata）不携带，
+	// 认证边界在反代，本守卫只挡明确跨站（回归：真机保存设置 403）
 	req2, _ := http.NewRequest("POST", srv.URL+"/api/transactions", strings.NewReader(`{}`))
 	req2.Header.Set("Content-Type", "application/json")
 	resp2, err2 := srv.Client().Do(req2)
@@ -161,8 +162,8 @@ func TestCSRFGuardRejectsCrossSiteWrite(t *testing.T) {
 		t.Fatalf("do2: %v", err2)
 	}
 	defer resp2.Body.Close()
-	if resp2.StatusCode != 403 {
-		t.Fatalf("missing header write = %d, want 403", resp2.StatusCode)
+	if resp2.StatusCode == 403 {
+		t.Fatalf("missing header write = %d, want pass", resp2.StatusCode)
 	}
 }
 

@@ -1588,10 +1588,18 @@ dialog.overlay-dialog::backdrop {
   background: rgba(11, 15, 23, 0.45);
 }
 
-/* 确认框（图3）：居中标题、说明、右下主/次按钮 */
+/* 确认框（图3）：居中标题、说明、双列等宽按钮；悬浮卡片样式 */
 .confirm-dialog {
-  width: min(360px, calc(100vw - 2 * var(--sp-4)));
-  padding: var(--sp-6);
+  width: min(360px, calc(100vw - 32px));
+  padding: var(--sp-6) var(--sp-5) var(--sp-5);
+  border-radius: 20px;
+}
+
+/* 手机：悬浮卡片不再贴满屏宽，留边距呼吸 */
+@media (max-width: 599.98px) {
+  .confirm-dialog {
+    width: calc(100vw - 48px);
+  }
 }
 
 .confirm-title {
@@ -1614,17 +1622,24 @@ dialog.overlay-dialog::backdrop {
 
 .confirm-actions {
   margin-top: var(--sp-5);
-  display: flex;
-  justify-content: flex-end;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   gap: var(--sp-3);
 }
 
-/* 手机确认框：双列等宽按钮 */
-@media (max-width: 599.98px) {
-  .confirm-actions {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-  }
+/* 单按钮时占满整行 */
+.confirm-actions .btn:only-child {
+  grid-column: 1 / -1;
+}
+
+/* 深色蒙层更实，压住浅色页面保对比 */
+.confirm-dialog::backdrop {
+  background: rgba(11, 15, 23, 0.55);
+}
+
+/* 弹窗按钮：iOS 式加高（48px）与等宽 */
+.confirm-actions .btn {
+  min-height: 48px;
 }
 
 .edit-panel {
