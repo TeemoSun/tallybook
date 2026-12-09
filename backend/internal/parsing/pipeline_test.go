@@ -32,7 +32,9 @@ func TestPipelineLocalPaths(t *testing.T) {
 		{"午饭加咖啡一共 35", "record"},
 		{"昨天买了双鞋 329", "record"},
 		{"收到工资 6500", "record"},
-		{"明天打算买键盘，预算 299", "plan"},
+		// plan 意图已删：计划/预算归 out_of_scope 提示（本地兜底正则命中计划词）
+		{"明天打算买键盘，预算 299", "out_of_scope"},
+		// refund_or_transfer 意图已删：转账/还款/退款按收支入账（本地兜底暂提示，模型在位时入账）
 		{"昨天那单退款 39", "refund_or_transfer"},
 		{"转给张三 500", "refund_or_transfer"},
 	}
@@ -59,27 +61,41 @@ func TestPipelineModelDecidesQueryAndReply(t *testing.T) {
 	if err != nil || d.Kind != "query" || d.Month != "2026-12" {
 		t.Fatalf("kind=%s month=%q err=%v clarify=%q", d.Kind, d.Month, err, d.Clarify)
 	}
-	// 模型把「32」裁决为草稿金额补充
+	// 模型把「把 #5 改成 35」裁决为 edit → 转待确认（写操作拦截）
 	p2 := &Pipeline{ClientFor: func() *llm.Client {
-		return stubModelServer(t, `{"intent":"reply","draft_no":0,"items":[],"total_group":null,"clarify":null,"scope_note":null}`)
+		return stubModelServer(t, `{"intent":"edit","seq":5,"edit":{"amount_evidence":"35","note":"","category_hint":"","direction_hint":"","payment_hint":"","time_expression":""},"items":[],"total_group":null,"clarify":null,"scope_note":null}`)
 	}}
-	d, err = p2.ParseMessage(context.Background(), "32", anchor)
-	if err != nil || d.Kind != "reply" {
-		t.Fatalf("reply: kind=%s err=%v", d.Kind, err)
+	d, err = p2.ParseMessage(context.Background(), "把 #5 改成 35", anchor)
+	if err != nil || d.Kind != "edit" || d.PendingOp == nil || d.PendingOp.Seq != 5 {
+		t.Fatalf("edit: kind=%s op=%+v err=%v", d.Kind, d.PendingOp, err)
 	}
-	// 模型把「补 #D12 的 32」裁决为带编号的草稿补充
+	// 模型把「转给张三 500」裁决为 record+转账分类（新语义：按支出入账）
 	p3 := &Pipeline{ClientFor: func() *llm.Client {
-		return stubModelServer(t, `{"intent":"reply","draft_no":12,"items":[],"total_group":null,"clarify":null,"scope_note":null}`)
+		return stubModelServer(t, `{"intent":"record","items":[{"amount_evidence":"500","direction_hint":"expense","category_hint":"转账","payment_hint":"","time_expression":"","note":"张三","computed":false,"math_note":""}],"total_group":null,"clarify":null,"scope_note":null}`)
 	}}
-	d, err = p3.ParseMessage(context.Background(), "#D12 补充 32", anchor)
-	if err != nil || d.Kind != "reply" || d.DraftNo != 12 {
-		t.Fatalf("reply draft: kind=%s no=%d err=%v", d.Kind, d.DraftNo, err)
+	d, err = p3.ParseMessage(context.Background(), "转给张三 500", anchor)
+	if err != nil || d.Kind != "record" || len(d.Entries) != 1 {
+		t.Fatalf("transfer record: kind=%s entries=%v err=%v", d.Kind, d.Entries, err)
+	}
+	if d.Entries[0].CategoryHint != "转账" {
+		t.Fatalf("category = %q, want 转账", d.Entries[0].CategoryHint)
+	}
+	// 模型算账裁决：computed → 转待确认（不入库）
+	p4 := &Pipeline{ClientFor: func() *llm.Client {
+		return stubModelServer(t, `{"intent":"record","items":[{"amount_evidence":"2.5","direction_hint":"expense","category_hint":"日用","payment_hint":"","time_expression":"","note":"三瓶水","computed":true,"math_note":"3瓶×2.5元=7.5元"}],"total_group":null,"clarify":null,"scope_note":null}`)
+	}}
+	d, err = p4.ParseMessage(context.Background(), "买三瓶水 2.5一瓶", anchor)
+	if err != nil || d.Kind != "record" || d.PendingOp == nil || d.PendingOp.Type != "record" {
+		t.Fatalf("computed: kind=%s op=%+v err=%v", d.Kind, d.PendingOp, err)
+	}
+	if len(d.PendingOp.Entries) != 1 || d.PendingOp.Entries[0].AmountCents != 750 {
+		t.Fatalf("computed entries = %+v", d.PendingOp.Entries)
 	}
 	// 模型给出的月份格式非法 → 澄清而非入账/报错
-	p4 := &Pipeline{ClientFor: func() *llm.Client {
+	p5 := &Pipeline{ClientFor: func() *llm.Client {
 		return stubModelServer(t, `{"intent":"query","month":" December","items":[],"total_group":null,"clarify":null,"scope_note":null}`)
 	}}
-	d, err = p4.ParseMessage(context.Background(), "December的时候花了多少", anchor)
+	d, err = p5.ParseMessage(context.Background(), "December的时候花了多少", anchor)
 	if err != nil || d.Kind != "clarify" {
 		t.Fatalf("bad month: kind=%s err=%v clarify=%q", d.Kind, err, d.Clarify)
 	}

@@ -262,9 +262,9 @@ QQ WS 收到 C2C_MESSAGE_CREATE
 
 | 层 | 职责 | 失败处理 |
 | --- | --- | --- |
-| L1 本地意图（确定性，无模型） | 仅零歧义硬指令：`撤销 #N`（含「删掉/取消 #N」）。查询、纯金额补充与旧绑定码指令**均不走 L1**（2026-12-09 二次修订：说法千差万别，且「12月花了多少」带数字会被旧正则误判为记账；微信 ClawBot 为协议级一对一绑定，网页扫码即完成身份建立，聊天内绑定无从发生，旧 D8 绑定码指令已删除） | 不命中 → L3/L2 |
-| L3 云端模型（glm-5.3-flash，`reasoning_effort=low`，可配置） | **所有消息一律先过 L3（2026-12-09 二次修订）**：结构化意图（record/plan/refund_or_transfer/out_of_scope/**query**/**reply**）/条目/证据/备注/澄清；query 的月份（含「上月/X月/今年几月」）与 reply 的草稿编号由模型语义理解后给出，后端只校验格式不猜；备注语义质量与分类由模型负责（提示词约束 note 风格、category_hint 限标准分类白名单，后端 `canonicalCategory` 二次收敛）；其真实裁决即为终审 | 超时/空/坏 JSON 重试 ≤2，仍失败 → 降级 L2 本地兜底 |
-| L2 本地金额与日期（兜底） | 仅在模型未配置或调用失败时执行：查询/纯金额走本地启发式（`isQueryMonth`/`matchReplyIntent`）；中文数字+小数+元角分；`一共` 合并；`两瓶…3元` 总价歧义检测；相对日期（含「刚刚/刚才」=今天）以 `sent_at` 锚定 Asia/Shanghai | 模型失败且本地可解析 → 正常入账；本地也无法解析 → pending_draft |
+| L1 本地意图（确定性，无模型） | 硬指令：`撤销 #N`（含「删掉/取消 #N」，落待确认）；`确认`/`取消`（应答 pending_ops，本地直判不进模型）。查询、纯金额补充与旧绑定码指令**均不走 L1**（2026-12-09 二次修订；微信 ClawBot 为协议级一对一绑定，旧 D8 绑定码指令已删除） | 不命中 → L3/L2 |
+| L3 云端模型（glm-5.3-flash，`reasoning_effort=low`，可配置） | **所有消息一律先过 L3（2026-12-09 三次修订：工具化编排）**：带只读查询工具循环（`search_transactions`/`month_stats`/`list_categories`，≤4 轮，超限强制出裁决），输出结构化意图 record/query/void/edit/clarify/out_of_scope（**plan/refund_or_transfer/reply 已删**：plan 归 out_of_scope；转账/还款/退款按收支方向+「转账/还款/退款」分类入账；reply 由澄清闭环替代）；query 由模型查工具后组织回答；void/edit 由模型定位 seq，后端一律转待确认（pending_ops）绝不直接执行；算账金额（computed）转待确认给用户过目算式；备注语义质量与分类由模型负责（提示词约束 + `canonicalCategory` 白名单二次收敛，白名单含转账/还款/退款） | 超时/空/坏 JSON 重试 ≤2，仍失败 → 降级 L2 本地兜底 |
+| L2 本地金额与日期（兜底） | 仅在模型未配置或调用失败时执行：查询/纯金额走本地启发式（`isQueryMonth`/`matchReplyIntent`）；中文数字+小数+元角分；`一共` 合并；`两瓶…3元` 总价歧义检测；相对日期（含「刚刚/刚才」=今天）以 `sent_at` 锚定 Asia/Shanghai。转账/还款/退款兜底暂维持「不入账」提示（模型在位时才入账） | 模型失败且本地可解析 → 正常入账；本地也无法解析 → pending_draft |
 
 后端复核（零误写不变）：`amount_evidence` 必须是原文连续子串且可解析出正分数——整串不可解析时允许在证据片段内提取金额 token 再解析（token 仍是原文子串）；direction/txn_date 本地锚定与校验；模型备注经 `clampNote` 钳制（≤16 字）。
 
@@ -272,7 +272,7 @@ QQ WS 收到 C2C_MESSAGE_CREATE
 
 ```json
 {
-  "intent": "record | plan | refund_or_transfer | out_of_scope | query | reply",
+  "intent": "record | query | void | edit | clarify | out_of_scope",
   "items": [{
     "amount_evidence": "28.5",
     "direction_hint": "expense|income|unknown",
@@ -283,11 +283,15 @@ QQ WS 收到 C2C_MESSAGE_CREATE
   }],
   "total_group": {"evidence": "一共35", "item_notes": ["午饭","咖啡"]},
   "clarify": "3 元是总价，还是每瓶 3 元？",
-  "scope_note": "转账/还款不计入支出",
+  "scope_note": "out_of_scope 说明",
   "month": "2026-11",
-  "draft_no": 0
+  "seq": 5,
+  "edit": {"amount_evidence": "35", "note": "", "category_hint": "", "direction_hint": "", "time_expression": "", "computed": false, "math_note": ""},
+  "note": "给用户的补充说明"
 }
 ```
+
+条目级新增：`"computed": true` + `"math_note": "3瓶×2.5元=7.5元"` 表示金额是算出来的（原文只给了单价/数量）——后端不入账，转 pending_ops 让用户确认算式后入账。
 
 后端校验（任一不过 → 整批 pending，含已明确条目）：`amount_evidence` 必须是原文连续子串且可被 L2 解析器解析出正分数；direction/txn_date/分类本地锚定与校验；`plan`/`refund_or_transfer`/`out_of_scope` 不入账并按上游示例回复；字段类型/枚举不合法视为无效响应走重试；围栏剥离兜底（§1.2）。
 

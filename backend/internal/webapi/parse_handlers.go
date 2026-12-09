@@ -113,7 +113,7 @@ func (d *Deps) handleTestLLM(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	start := time.Now()
-	res, err := client.Parse(r.Context(), "昨天买了双鞋 329", time.Now().Format("2006-01-02 15:04"))
+	res, err := client.Parse(r.Context(), "昨天买了双鞋 329", time.Now().Format("2006-01-02 15:04"), nil)
 	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
 		return

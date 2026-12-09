@@ -20,7 +20,7 @@ backend/     Go 1.27 单二进制（module github.com/TeemoSun/tallybook/backend
     settings/   运行时配置（settings 表；secret 打码；Clearable 哨兵 "-"）
     ledger/     账本领域服务（流水/分类/统计/CSV）——无 HTTP/渠道依赖
     tz/         业务时区 Asia/Shanghai（tzdata 编译进二进制）
-    parsing/    解析引擎：L1 撤销指令/L2 本地金额日期兜底/L3 模型优先（parsing/llm）
+    parsing/    解析引擎：L1 确认指令/L2 本地兜底/L3 模型工具循环（parsing/llm）
     channel/wechat/  iLink 协议客户端 + 扫码绑定状态机 + 收消息连接器
     inbox/      事件落库/幂等/worker/回执队列（事务 A–D，见计划 §5）
     webapi/     管理 API（net/http Go 1.22+ 方法路由）
@@ -88,4 +88,4 @@ make migrate-new NAME=x # 新建迁移文件模板
 - 草稿补全、failed 重放、保留期清理、CSRF、热重建连接器等均已实现；QQ 残留已清。
 - CI/CD：`.github/workflows/docker-publish.yml` 在 push main / 打 tag 时跑 vet+test+前端构建 → amd64 冒烟（含 CSRF 403 断言、UID 1000 数据卷写）→ 发布多架构镜像到 `ghcr.io/teemosun/tallybook`（latest/日期/semver/sha 标签）。镜像构建细节见根 `Dockerfile`（pnpm → CGO=0 静态编译 → distroless nonroot）。
 - 部署：`deploy/compose.yaml`（数据卷 ./data 须在 部署主机 快照覆盖范围；端口只绑回环/内网，认证交给 反向代理）。M4 剩余事项=在 部署主机 上拉镜像起 compose + 反向代理 路由配置。
-- `parsing` 编排（2026-12-09 二次修订）：**所有消息一律先过 L3，模型裁决是终审**；L1 本地直判只剩撤销一条硬指令（旧绑定码指令已删：微信 ClawBot 协议级一对一绑定，网页扫码即完成身份建立）——查询与纯金额补充的说法千差万别，由模型语义理解（query 带月份、reply 带草稿编号），本地启发式（`isQueryMonth`/`matchReplyIntent`）只是模型未配置/调用失败时的兜底。改编排或提示词时同步更新计划 §6.1 与 `realmodel_test.go` 用例集（跑法：`TALLY_BASE_URL/TALLY_API_KEY` 环境变量下 `go test -run TestRealModelRegression`）。
+- `parsing` 编排（2026-12-09 三次修订：工具化编排）：**所有消息一律先过 L3（带只读查询工具循环），模型裁决是终审**。意图集 record/query/void/edit/clarify/out_of_scope（plan/refund_or_transfer/reply 已删：plan 归 out_of_scope；转账/还款/退款按收支+独立分类入账；澄清在聊天内闭环——追问落 pending_drafts，下一条消息带草稿上下文重裁决）。**写操作安全模型**：record（原文证据）事务C 直接入账；computed 算账/void/edit 一律落 `pending_ops` 待确认，用户回「确认/取消」（L1 本地直判）后事务外执行，claim 守卫防重复，30 分钟过期。L1 本地直判只剩 `撤销 #N`（也走确认）与 `确认/取消`。本地启发式只是模型不可用时的兜底。改编排或提示词时同步更新计划 §6.1 与 `realmodel_test.go` 用例集（跑法：`TALLY_BASE_URL/TALLY_API_KEY` 环境变量下 `go test -run TestRealModelRegression`）。

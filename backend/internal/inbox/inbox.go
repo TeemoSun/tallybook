@@ -142,8 +142,15 @@ func (s *Store) processOne(ctx context.Context) bool {
 }
 
 // handleEvent 解析并事务C原子提交。
+// 写操作安全模型（零误写延伸）：
+//   - record（原文证据）：事务C 直接入账（原行为）
+//   - record(computed)/void/edit：只落 pending_ops 待确认，绝不直接写
+//   - confirm_op/cancel_op：确认流执行——ledger 写在事务外做，事务C 只做
+//     claim（pending 状态翻转）与回执入队；claim 守卫防重复执行
 func (s *Store) handleEvent(ctx context.Context, eventID int64, text, sender, ctxToken string, retries int) {
-	draft, err := s.pipeline.ParseMessage(ctx, text, time.Now())
+	// 澄清闭环：本条消息若是回答上一条追问，带上草稿编号重裁决
+	draftNo := s.openDraftNoFor(text)
+	draft, err := s.pipeline.ParseWithDraft(ctx, text, time.Now(), draftNo)
 	if err != nil {
 		// 解析层错误（如模型未配置）：重试计数
 		s.retryOrFail(eventID, retries, err.Error())
@@ -161,6 +168,22 @@ func (s *Store) handleEvent(ctx context.Context, eventID int64, text, sender, ct
 
 	switch draft.Kind {
 	case "record":
+		// 算账（computed）条目：转待确认，不入库
+		if draft.PendingOp != nil && draft.PendingOp.Type == "record" {
+			opNo, err := s.savePendingOpTx(tx, eventID, draft.PendingOp, now)
+			if err != nil {
+				tx.Rollback()
+				s.retryOrFail(eventID, retries, err.Error())
+				return
+			}
+			reply := fmt.Sprintf("%s\n回复「确认」入账，「取消」放弃（#O%d）", draft.PendingOp.Summary, opNo)
+			if err := commitReplyAndDone(tx, eventID, reply, now); err != nil {
+				tx.Rollback()
+				s.retryOrFail(eventID, retries, err.Error())
+				return
+			}
+			break
+		}
 		var added []addedTx
 		batchID := ""
 		if len(draft.Entries) > 1 {
@@ -207,14 +230,33 @@ func (s *Store) handleEvent(ctx context.Context, eventID int64, text, sender, ct
 			added = append(added, addedTx{seq: seq, note: e.Note, cat: catName, cents: e.AmountCents, date: txnDate, income: e.Direction == "income"})
 		}
 		replyText = composeRecordReply(added, today)
+		// 澄清闭环：本次是从草稿回答入账的，顺手把草稿关掉
+		if draftNo > 0 {
+			tx.Exec(`UPDATE pending_drafts SET status='resolved', updated_at=? WHERE id=? AND status='open'`, now, draftNo)
+		}
 		if err := commitReplyAndDone(tx, eventID, replyText, now); err != nil {
 			tx.Rollback()
 			s.retryOrFail(eventID, retries, err.Error())
 			return
 		}
 
-	case "clarify", "plan", "refund_or_transfer", "out_of_scope":
-		// 非入账裁决：文本回执；clarify 同时保留待确认草稿
+	case "void", "edit":
+		// 删/改类写操作：一律落 pending_ops 等用户确认（含精确「撤销 #N」）
+		opNo, err := s.savePendingOpTx(tx, eventID, draft.PendingOp, now)
+		if err != nil {
+			tx.Rollback()
+			s.retryOrFail(eventID, retries, err.Error())
+			return
+		}
+		reply := fmt.Sprintf("%s\n回复「确认」执行，「取消」放弃（#O%d）", draft.PendingOp.Summary, opNo)
+		if err := commitReplyAndDone(tx, eventID, reply, now); err != nil {
+			tx.Rollback()
+			s.retryOrFail(eventID, retries, err.Error())
+			return
+		}
+
+	case "query", "clarify", "out_of_scope", "reply":
+		// 非入账裁决：文本回执；clarify 同时保留待确认草稿（澄清闭环 + 网页兜底）
 		if draft.Kind == "clarify" {
 			saveDraft(tx, eventID, text, draft, now)
 		}
@@ -224,60 +266,11 @@ func (s *Store) handleEvent(ctx context.Context, eventID int64, text, sender, ct
 			return
 		}
 
-	case "query":
-		commitReplyAndDone(tx, eventID, draft.StatsReply, now)
-
-	case "void":
-		// 撤销在事务C 内直接执行：ledger 方法走同一 *sql.DB（MaxOpenConns=1），
-		// 事务持有期间再查询会永久死锁。
-		var status string
-		err := tx.QueryRowContext(ctx,
-			`SELECT status FROM transactions WHERE seq = ?`, draft.Seq,
-		).Scan(&status)
-		switch {
-		case err == sql.ErrNoRows:
-			if err := commitReplyAndDone(tx, eventID, fmt.Sprintf("没有找到 #%d 这笔流水，请在网页核对。", draft.Seq), now); err != nil {
-				tx.Rollback()
-				s.retryOrFail(eventID, retries, err.Error())
-				return
-			}
-		case err != nil:
-			tx.Rollback()
-			s.retryOrFail(eventID, retries, "撤销查询失败")
-			return
-		case status == string(ledger.Void):
-			if err := commitReplyAndDone(tx, eventID, fmt.Sprintf("#%d 已经撤销过了。", draft.Seq), now); err != nil {
-				tx.Rollback()
-				s.retryOrFail(eventID, retries, err.Error())
-				return
-			}
-		default:
-			res, err := tx.ExecContext(ctx,
-				`UPDATE transactions SET status='void', voided_at=?, updated_at=? WHERE seq=? AND status='active'`,
-				now, now, draft.Seq)
-			if err != nil {
-				tx.Rollback()
-				s.retryOrFail(eventID, retries, "撤销失败")
-				return
-			}
-			if n, _ := res.RowsAffected(); n == 0 {
-				if err := commitReplyAndDone(tx, eventID, fmt.Sprintf("撤销 #%d 失败，请稍后重试。", draft.Seq), now); err != nil {
-					tx.Rollback()
-					s.retryOrFail(eventID, retries, err.Error())
-					return
-				}
-			} else {
-				if err := commitReplyAndDone(tx, eventID, fmt.Sprintf("已撤销 #%d，统计已更新。", draft.Seq), now); err != nil {
-					tx.Rollback()
-					s.retryOrFail(eventID, retries, err.Error())
-					return
-				}
-			}
-		}
-
-	case "reply":
-		// 草稿金额补充：首版提示在网页补全（草稿补全走网页）
-		commitReplyAndDone(tx, eventID, "金额补充请在网页「待确认」卡片中完成，保持编号一致。", now)
+	case "confirm_op", "cancel_op":
+		// 确认流：本消息是对某个 pending op 的应答
+		tx.Rollback()
+		s.handleConfirm(ctx, eventID, text, draft.Kind, sender, ctxToken, now)
+		return
 
 	default:
 		if err := commitReplyAndDone(tx, eventID, replyText, now); err != nil {
@@ -289,6 +282,251 @@ func (s *Store) handleEvent(ctx context.Context, eventID int64, text, sender, ct
 
 	if err := tx.Commit(); err != nil {
 		log.Printf("inbox: 事务C提交失败 ev=%d: %v", eventID, err)
+	}
+}
+
+// openDraftNoFor 澄清闭环：取最新的 open 草稿（有追问待回答时）。
+// 只取一条最近的——单人场景不会并发。
+func (s *Store) openDraftNoFor(text string) int64 {
+	var no int64
+	s.db.QueryRow(
+		`SELECT id FROM pending_drafts WHERE status='open' ORDER BY id DESC LIMIT 1`,
+	).Scan(&no)
+	return no
+}
+
+// OpenDraftContext 供 pipeline 注入：读取 open 草稿的原文与追问。
+func (s *Store) OpenDraftContext(draftNo int64) (rawText, clarify string, ok bool) {
+	var payload string
+	err := s.db.QueryRow(
+		`SELECT payload FROM pending_drafts WHERE id=? AND status='open'`, draftNo,
+	).Scan(&payload)
+	if err != nil {
+		return "", "", false
+	}
+	var pl struct {
+		Text    string `json:"text"`
+		Clarify string `json:"clarify"`
+	}
+	if err := json.Unmarshal([]byte(payload), &pl); err != nil {
+		return "", "", false
+	}
+	return pl.Text, pl.Clarify, true
+}
+
+// savePendingOpTx 在事务C内落待确认操作（op_no MAX+1 由单写连接串行化保证）。
+func (s *Store) savePendingOpTx(tx *sql.Tx, eventID int64, op *parsing.PendingOp, now string) (int64, error) {
+	payload, err := json.Marshal(op)
+	if err != nil {
+		return 0, fmt.Errorf("op 序列化失败: %w", err)
+	}
+	var no int64
+	if err := tx.QueryRow(`SELECT COALESCE(MAX(op_no),0)+1 FROM pending_ops`).Scan(&no); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(
+		`INSERT INTO pending_ops (op_no, inbound_event_id, op_type, payload, summary, status, created_at, updated_at)
+		 VALUES (?,?,?,?,?, 'pending', ?, ?)`, no, eventID, op.Type, string(payload), op.Summary, now, now,
+	); err != nil {
+		return 0, err
+	}
+	return no, nil
+}
+
+// handleConfirm 执行/放弃一个 pending op。写操作在事务外执行（单写连接死锁防线），
+// 事务内只做 claim（pending→confirmed/cancelled 翻转守卫）与回执入队。
+func (s *Store) handleConfirm(ctx context.Context, eventID int64, text, kind, sender, ctxToken, now string) {
+	confirm := kind == "confirm_op"
+
+	// claim：取最新 pending op 并翻转状态（守卫防重复执行）
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return
+	}
+	defer tx.Rollback()
+	var opID int64
+	var opType, payload string
+	q := `SELECT id, op_type, payload FROM pending_ops WHERE status='pending' ORDER BY id DESC LIMIT 1`
+	err = tx.QueryRowContext(ctx, q).Scan(&opID, &opType, &payload)
+	if err == sql.ErrNoRows {
+		// 没有待确认的操作
+		msg := "没有待确认的操作。"
+		if !confirm {
+			msg = "当前没有要取消的操作。"
+		}
+		if err := commitReplyAndDone(tx, eventID, msg, now); err != nil {
+			tx.Rollback()
+			s.retryOrFail(eventID, 0, err.Error())
+			return
+		}
+		tx.Commit()
+		return
+	}
+	if err != nil {
+		tx.Rollback()
+		return
+	}
+	newStatus := "cancelled"
+	if confirm {
+		newStatus = "confirmed"
+	}
+	res, err := tx.ExecContext(ctx,
+		`UPDATE pending_ops SET status=?, updated_at=? WHERE id=? AND status='pending'`,
+		newStatus, now, opID)
+	if err != nil {
+		tx.Rollback()
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		tx.Rollback() // 已被处理（并发防线）
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		log.Printf("inbox: 确认claim提交失败 ev=%d: %v", eventID, err)
+		return
+	}
+
+	if !confirm {
+		// 取消：直接回执
+		s.enqueueReplyAndDone(eventID, "已取消。", now)
+		return
+	}
+
+	// 执行（事务外；ledger 操作内部自管短事务）
+	var op parsing.PendingOp
+	if err := json.Unmarshal([]byte(payload), &op); err != nil {
+		s.markOpFailed(opID, "payload 解析失败: "+err.Error())
+		s.enqueueReplyAndDone(eventID, "操作执行失败，请在网页核对。", now)
+		return
+	}
+	reply, execErr := s.executeOp(op)
+	if execErr != nil {
+		s.markOpFailed(opID, execErr.Error())
+		s.enqueueReplyAndDone(eventID, "操作执行失败："+execErr.Error()+"\n请在网页核对。", now)
+		return
+	}
+	s.db.Exec(`UPDATE pending_ops SET updated_at=? WHERE id=?`, now, opID)
+	s.enqueueReplyAndDone(eventID, reply, now)
+}
+
+// executeOp 在事务外执行已确认的写操作。
+func (s *Store) executeOp(op parsing.PendingOp) (string, error) {
+	switch op.Type {
+	case "void":
+		t, err := s.ledger.GetTxBySeq(op.Seq)
+		if err != nil {
+			return "", fmt.Errorf("#%d 不存在", op.Seq)
+		}
+		if t.Status == ledger.Void {
+			return "", fmt.Errorf("#%d 已经撤销过了", op.Seq)
+		}
+		if err := s.ledger.VoidTx(t.ID); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("已撤销 #%d，统计已更新。", op.Seq), nil
+
+	case "edit":
+		t, err := s.ledger.GetTxBySeq(op.Seq)
+		if err != nil {
+			return "", fmt.Errorf("#%d 不存在", op.Seq)
+		}
+		if t.Status == ledger.Void {
+			return "", fmt.Errorf("#%d 已经撤销过了，不能修改", op.Seq)
+		}
+		in := ledger.TxnInput{
+			Direction:     t.Direction,
+			AmountCents:   t.AmountCents,
+			CategoryID:    t.CategoryID,
+			PaymentMethod: t.PaymentMethod,
+			Note:          t.Note,
+			TxnDate:       t.TxnDate,
+			TxnTime:       t.TxnTime,
+			Source:        "wechat",
+		}
+		e := op.Edit
+		if e == nil {
+			return "", fmt.Errorf("修改内容为空")
+		}
+		if e.AmountEvidence != "" {
+			c, err := ledger.ParseInputCents(e.AmountEvidence)
+			if err != nil {
+				return "", fmt.Errorf("金额 %q 无法解析", e.AmountEvidence)
+			}
+			in.AmountCents = c
+		}
+		if e.DirectionHint == "income" || e.DirectionHint == "expense" {
+			in.Direction = ledger.Direction(e.DirectionHint)
+		}
+		if e.CategoryHint != "" {
+			dir := in.Direction
+			if c, err := s.ledger.FindCategoryByName(dir, e.CategoryHint); err == nil && c != nil {
+				in.CategoryID = &c.ID
+			}
+		}
+		if e.Note != "" {
+			in.Note = e.Note
+		}
+		if e.TimeExpression != "" {
+			if hit, ok := parsing.FindDate(e.TimeExpression, tz.Now()); ok {
+				in.TxnDate = hit.Date
+			}
+		}
+		nt, err := s.ledger.UpdateTx(t.ID, in)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("已修改 #%d：%s %s %s 元（%s）", op.Seq, nt.TxnDate, nt.Note, ledger.FormatCents(nt.AmountCents), nt.CategoryName), nil
+
+	case "record":
+		var added []addedTx
+		today := tz.TodayString()
+		for _, e := range op.Entries {
+			created, err := s.ledger.CreateTx(ledger.TxnInput{
+				Direction:     ledger.Direction(e.Direction),
+				AmountCents:   e.AmountCents,
+				PaymentMethod: e.PaymentHint,
+				Note:          e.Note,
+				TxnDate:       today,
+				Source:        "wechat",
+			})
+			if err != nil {
+				return "", err
+			}
+			added = append(added, addedTx{seq: created.Seq, note: e.Note, cat: created.CategoryName, cents: e.AmountCents, date: today, income: e.Direction == "income"})
+		}
+		return composeRecordReply(added, today), nil
+	}
+	return "", fmt.Errorf("未知操作类型 %q", op.Type)
+}
+
+// markOpFailed 把 pending op 置 failed（网页可见）。
+func (s *Store) markOpFailed(opID int64, reason string) {
+	s.db.Exec(`UPDATE pending_ops SET status='failed', updated_at=? WHERE id=?`,
+		time.Now().UTC().Format(time.RFC3339), opID)
+	_ = reason
+}
+
+// enqueueReplyAndDone 事务外补录回执（确认流专用）：回执入队 + 事件 done。
+func (s *Store) enqueueReplyAndDone(eventID int64, replyText, now string) {
+	if _, err := s.db.Exec(
+		`INSERT INTO outbound_replies (inbound_event_id, content, status, attempts, created_at)
+		 VALUES (?, ?, 'queued', 0, ?)`, eventID, replyText, now,
+	); err != nil {
+		log.Printf("inbox: 确认回执入队失败 ev=%d: %v", eventID, err)
+	}
+	s.db.Exec(`UPDATE inbound_events SET status='done' WHERE id=?`, eventID)
+}
+
+// RunPendingOpSweep 每小时把超过 30 分钟的 pending op 置 expired。
+func (s *Store) RunPendingOpSweep(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Hour):
+		}
+		cut := time.Now().UTC().Add(-30 * time.Minute).Format(time.RFC3339)
+		s.db.Exec(`UPDATE pending_ops SET status='expired', updated_at=? WHERE status='pending' AND created_at < ?`, cut, cut)
 	}
 }
 

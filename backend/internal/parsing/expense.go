@@ -15,6 +15,7 @@ type Entry struct {
 	CategoryHint string `json:"category_hint,omitempty"`
 	PaymentHint  string `json:"payment_hint,omitempty"`
 	Note         string `json:"note,omitempty"`
+	MathNote     string `json:"math_note,omitempty"` // 算账说明（computed 条目）
 	Evidence     string `json:"evidence,omitempty"` // 金额原文片段
 	Date         string `json:"date,omitempty"`
 	Time         string `json:"time,omitempty"`

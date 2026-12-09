@@ -1,3 +1,12 @@
+// Package parsing 实现消息解析编排：
+//
+//	L1 本地硬指令（撤销 #N；确认/取消 待确认操作）
+//	L3 云端模型（带只读查询工具循环，所有消息一律先过模型，裁决即终审）
+//	L2 本地兜底（仅模型未配置/调用失败时：查询/纯金额启发式 + 本地金额日期解析）
+//
+// 零误写不变：模型金额必须给出原文证据（evidence 子串且本地可解析）；
+// 需要计算的金额（computed）与删/改类写操作（void/edit）一律转待确认（pending_ops），
+// 用户在聊天里回「确认」才执行。
 package parsing
 
 import (
@@ -14,21 +23,33 @@ import (
 
 // Draft 是管线对一条消息的最终裁决，由调用方（webapi 试金石 / inbox worker）消费。
 type Draft struct {
-	// Kind = record：Entries 可入账（CreateDraft 后由调用方提交 ledger）
-	Kind      string   `json:"kind"` // record | clarify | plan | refund_or_transfer | out_of_scope | query | void | bind | reply
-	Entries   []Entry  `json:"entries,omitempty"`
-	TotalOf   []string `json:"total_of,omitempty"` // 合计条目的分项备注
-	Clarify   string   `json:"clarify,omitempty"`  // Kind=clarify 的追问文本
-	ReplyText string   `json:"reply_text"`         // 建议回执文本（记账成功/澄清/提示）
+	Kind    string  `json:"kind"` // record | query | void | edit | clarify | out_of_scope | confirm_op | reply
+	Entries []Entry `json:"entries,omitempty"`
+	// 写操作待确认（void/edit/computed record）：非空 = 落 pending_ops 等确认
+	PendingOp *PendingOp `json:"pending_op,omitempty"`
+	TotalOf   []string   `json:"total_of,omitempty"` // 合计条目的分项备注
+	// clarify 追问文本
+	Clarify string `json:"clarify,omitempty"`
 	// query 结果
-	Month      string `json:"month,omitempty"`
-	StatsReply string `json:"stats_reply,omitempty"`
-	// void / reply 引用
-	Seq     int64  `json:"seq,omitempty"`
+	Month string `json:"month,omitempty"`
+	// reply 引用（本地兜底场景：纯金额草稿补充）
 	DraftNo int64  `json:"draft_no,omitempty"`
 	Amount  string `json:"amount,omitempty"`
+	// ReplyText 直接回复文本（query/out_of_scope/确认执行结果等）
+	ReplyText string `json:"reply_text"`
 	// ModelErr=true 表示模型调用失败转待确认（区别于真实歧义）
 	ModelErr bool `json:"model_err,omitempty"`
+	// OpenDraftNo 非空 = 本条消息关联了一个 open 草稿（澄清闭环：下一条消息带着它重裁决）
+	OpenDraftNo int64 `json:"open_draft_no,omitempty"`
+}
+
+// PendingOp 是一个待用户确认的写操作。
+type PendingOp struct {
+	Type    string         `json:"type"` // void | edit | record
+	Seq     int64          `json:"seq,omitempty"`
+	Edit    *llm.EditField `json:"edit,omitempty"`
+	Entries []Entry        `json:"entries,omitempty"` // computed record 的条目（金额已算好）
+	Summary string         `json:"summary"`           // 预览文本（回执展示）
 }
 
 // NowTextFunc 返回当前业务时间文本（'YYYY-MM-DD HH:MM'），供提示词与锚定使用。
@@ -36,44 +57,73 @@ func nowText(now time.Time) string {
 	return now.In(tz.Location).Format("2006-01-02 15:04")
 }
 
-// Pipeline 是解析编排器：L1 意图 → L2 本地记账 → L3 模型。
+// Pipeline 是解析编排器：L1 硬指令 → L3 模型（工具循环）→ L2 本地兜底。
 type Pipeline struct {
 	Settings *settings.Store
 	Ledger   *ledger.Service
 	// ClientFor 从 settings 当前值构建模型客户端（设置变更后热生效）。
 	ClientFor func() *llm.Client
+	// OpenDraft 给定 open 草稿编号返回 (原文, 追问文本)；用于澄清闭环上下文。
+	// 由 inbox 注入（读 pending_drafts），试金石场景为 nil。
+	OpenDraft func(draftNo int64) (rawText, clarify string, ok bool)
 }
 
 // ParseMessage 是唯一入口。
-// 编排（2026-12-09 二次修订）：L1 只留撤销硬指令；其余消息——包括查询与
-// 纯金额补充——一律先过 L3 模型裁决（说法千差万别，本地正则不可靠），模型
-// 不可用才降级 L2 本地兜底。金额证据复核与零误写不变。
 func (p *Pipeline) ParseMessage(ctx context.Context, text string, now time.Time) (Draft, error) {
+	return p.ParseWithDraft(ctx, text, now, 0)
+}
+
+// ParseWithDraft 支持携带 open 草稿上下文（澄清闭环）。
+// draftNo > 0 时把草稿原文与追问拼进模型输入。
+func (p *Pipeline) ParseWithDraft(ctx context.Context, text string, now time.Time, draftNo int64) (Draft, error) {
 	nt := nowText(now)
 
-	// L1：确定性硬指令（仅撤销；微信 ClawBot 一对一绑定，无聊天内绑定）
-	it := MatchIntent(text)
-	if it.Kind == IntentVoid {
-		return Draft{Kind: "void", Seq: it.Seq}, nil
+	// L1：确定性硬指令
+	if it := MatchIntent(text); it.Kind == IntentVoid {
+		return Draft{Kind: "void", PendingOp: &PendingOp{
+			Type: "void", Seq: it.Seq,
+			Summary: fmt.Sprintf("撤销 #%d", it.Seq),
+		}}, nil
+	}
+	if kind, op := matchConfirmIntent(text); kind != "" {
+		return Draft{Kind: kind, PendingOp: op}, nil
 	}
 
-	// L3 优先：模型已配置则一律先过模型，其真实裁决（record/clarify/query/reply/…）
-	// 即为终审；仅调用失败（ModelErr）时降级 L2 本地兜底。
+	modelInput := text
+	if draftNo > 0 && p.OpenDraft != nil {
+		if raw, clarify, ok := p.OpenDraft(draftNo); ok {
+			modelInput = fmt.Sprintf("[此前消息]：%s\n[你的追问]：%s\n[用户现在的回答]：%s\n（如果现在信息足够，直接给出最终裁决；回答的是金额就按 record 处理）",
+				raw, clarify, text)
+		}
+	}
+
+	// L3：模型已配置则一律先过模型（工具循环），裁决即终审
 	if p.ClientFor != nil && p.ClientFor() != nil {
-		d, err := p.viaModel(ctx, text, nt)
+		d, err := p.viaModel(ctx, modelInput, nt, text)
 		if err == nil && !d.ModelErr {
 			return d, nil
 		}
-		// 模型调用失败：继续走 L2，能用本地解析出结果就给结果，
-		// 否则才转待确认/澄清。
+		// 模型调用失败：降级 L2 本地兜底
 	}
 
-	// L2：本地解析兜底（模型未配置或调用失败）
+	// L2：本地解析兜底
 	return p.localFallback(text, nt)
 }
 
-// localFallback 是模型不可用时的本地兜底（原 L2 层）：查询/纯金额用启发式
-// 识别，记账消息用本地解析。
+// matchConfirmIntent 本地直判确认/取消（不进模型：这是对 pending_op 的应答）。
+// kind 非空时 op 为 nil，inbox 按 op_no 取 pending op。
+func matchConfirmIntent(text string) (kind string, _ *PendingOp) {
+	s := strings.TrimSpace(text)
+	switch s {
+	case "确认", "确定", "好", "可以", "是的", "对":
+		return "confirm_op", nil
+	case "取消", "算了", "不确认", "不要", "不":
+		return "cancel_op", nil
+	}
+	return "", nil
+}
+
+// localFallback 是模型不可用时的本地兜底（原 L2 层）。
 func (p *Pipeline) localFallback(text, nt string) (Draft, error) {
 	// 查询兜底（启发式，模型不可用时才走到这）
 	if month, ok := isQueryMonth(text, nt[:10]); ok {
@@ -83,8 +133,7 @@ func (p *Pipeline) localFallback(text, nt string) (Draft, error) {
 			if err != nil {
 				return Draft{}, err
 			}
-			d.StatsReply = formatStatsReply(stats)
-			d.ReplyText = d.StatsReply
+			d.ReplyText = formatStatsReply(stats)
 		}
 		return d, nil
 	}
@@ -95,11 +144,9 @@ func (p *Pipeline) localFallback(text, nt string) (Draft, error) {
 
 	exp := ParseExpense(text, nt)
 	if exp.IsPlan {
-		return Draft{Kind: "plan", ReplyText: "这是计划/预算，当前没有入账。实际购买后再发我一次。"}, nil
+		return Draft{Kind: "out_of_scope", ReplyText: "这是计划/预算，当前没有入账。实际购买后再发我一次。"}, nil
 	}
 	if exp.OutOfScope != "" {
-		// 模型已试过（或未配置）：维持范围提示。D17 混写拆分交由模型复核的
-		// 路径在上面已经走过，到这里不再重复调用。
 		return Draft{
 			Kind:      "refund_or_transfer",
 			ReplyText: "转账/还款/退款暂不计入收支，请在网页端核对原交易处理。",
@@ -118,36 +165,28 @@ func (p *Pipeline) localFallback(text, nt string) (Draft, error) {
 	return Draft{Kind: "record", Entries: exp.Entries, TotalOf: exp.TotalOf, ReplyText: recordReplyText(exp.Entries, exp.TotalOf)}, nil
 }
 
-// viaModel 走 L3 模型解析并复核。模型不可用时返回可操作错误。
-func (p *Pipeline) viaModel(ctx context.Context, text, nt string) (Draft, error) {
+// viaModel 走 L3 模型工具循环并复核裁决。
+func (p *Pipeline) viaModel(ctx context.Context, modelInput, nt, rawText string) (Draft, error) {
 	client := p.ClientFor()
 	if client == nil {
 		return Draft{}, fmt.Errorf("模型未配置：请在设置页填写 API 地址/Key/模型名")
 	}
-	res, err := client.Parse(ctx, text, nt)
+	exec := p.toolExecutor()
+	res, err := client.Parse(ctx, modelInput, nt, exec)
 	if err != nil {
 		// 模型失败 → 待确认，不误写
 		return Draft{Kind: "clarify", Clarify: "这条我没把握，先记到待确认。你可以在网页补全，或换个说法再发一次。", ReplyText: "这条我没把握，先记到待确认。", ModelErr: true}, nil
 	}
+	return p.applyModelResult(res, rawText)
+}
+
+// applyModelResult 把模型裁决复核转换为 Draft（写操作拦截转待确认）。
+func (p *Pipeline) applyModelResult(res llm.Result, rawText string) (Draft, error) {
 	switch res.Intent {
-	case "plan":
-		return Draft{Kind: "plan", ReplyText: "这是计划/预算，当前没有入账。实际购买后再发我一次。"}, nil
-	case "refund_or_transfer":
-		note := res.ScopeNote
-		if note == "" {
-			note = "转账/还款/退款暂不计入收支。"
-		}
-		return Draft{Kind: "refund_or_transfer", ReplyText: note}, nil
-	case "out_of_scope":
-		return Draft{Kind: "out_of_scope", ReplyText: "这条不是一笔收支。当前支持：人民币收支记账、月度查询、撤销。"}, nil
 	case "query":
-		// 模型裁决的统计查询：month 由模型从语义理解（上月/X月/今年几月），
-		// 空串 = 当前月；本地只校验格式，不猜。
 		month := res.Month
-		if month != "" {
-			if len(month) != 7 || month[4] != '-' {
-				return Draft{Kind: "clarify", Clarify: "月份没认出来，请用「本月/上月/12月」这类说法。", ReplyText: "月份没认出来，请补一句月份。"}, nil
-			}
+		if month != "" && (len(month) != 7 || month[4] != '-') {
+			return Draft{Kind: "clarify", Clarify: "月份没认出来，请用「本月/上月/12月」这类说法。", ReplyText: "月份没认出来，请补一句月份。"}, nil
 		}
 		d := Draft{Kind: "query", Month: month}
 		if p.Ledger != nil {
@@ -155,59 +194,215 @@ func (p *Pipeline) viaModel(ctx context.Context, text, nt string) (Draft, error)
 			if err != nil {
 				return Draft{}, err
 			}
-			d.StatsReply = formatStatsReply(stats)
-			d.ReplyText = d.StatsReply
+			reply := formatStatsReply(stats)
+			if res.Note != "" {
+				reply += "\n" + res.Note
+			}
+			d.ReplyText = reply
 		}
 		return d, nil
-	case "reply":
-		// 模型裁决的草稿金额补充：首版提示在网页补全（草稿补全走网页）
-		return Draft{Kind: "reply", DraftNo: res.DraftNo}, nil
+
+	case "void":
+		if res.Seq <= 0 {
+			return Draft{Kind: "clarify", Clarify: "请告诉我要撤销哪一笔（编号或内容）。", ReplyText: "请告诉我要撤销哪一笔。"}, nil
+		}
+		return Draft{Kind: "void", PendingOp: &PendingOp{
+			Type:    "void",
+			Seq:     res.Seq,
+			Summary: fmt.Sprintf("撤销 #%d", res.Seq),
+		}}, nil
+
+	case "edit":
+		if res.Seq <= 0 || res.Edit == nil {
+			return Draft{Kind: "clarify", Clarify: "请说明要改哪一笔、改成什么。", ReplyText: "请说明要改哪一笔、改成什么。"}, nil
+		}
+		// 修改金额必须可复核：原文证据或算式确认，两者都没有 → 澄清
+		if res.Edit.AmountEvidence != "" {
+			if _, err := evidenceToCents(rawText, res.Edit.AmountEvidence); err != nil {
+				return Draft{Kind: "clarify", Clarify: "修改金额与原文对不上，请直接说改成多少。", ReplyText: "修改金额与原文对不上。"}, nil
+			}
+		}
+		summary := fmt.Sprintf("修改 #%d", res.Seq)
+		if parts := editSummaryFields(res.Edit); parts != "" {
+			summary += "：" + parts
+		}
+		return Draft{Kind: "edit", PendingOp: &PendingOp{
+			Type: "edit", Seq: res.Seq, Edit: res.Edit, Summary: summary,
+		}}, nil
+
+	case "clarify":
+		if res.Clarify == "" {
+			return Draft{Kind: "clarify", Clarify: "这条我没把握，能再说清楚一点吗？", ReplyText: "这条我没把握，能再说清楚一点吗？"}, nil
+		}
+		return Draft{Kind: "clarify", Clarify: res.Clarify, ReplyText: res.Clarify}, nil
+
+	case "out_of_scope":
+		note := res.ScopeNote
+		if note == "" {
+			note = "这条和记账没关系。我可以帮你记账、查收支、改账或撤销流水。"
+		}
+		return Draft{Kind: "out_of_scope", ReplyText: note}, nil
 	}
 
-	// intent=record：复核每条 amount_evidence；time_expression 由本地换算（不信任模型日期）
-	var entries []Entry
+	// intent=record
+	return p.recordFromItems(res, rawText)
+}
+
+// recordFromItems 复核 record 条目：算账（computed）转待确认，原文证据直接入账。
+func (p *Pipeline) recordFromItems(res llm.Result, rawText string) (Draft, error) {
+	var direct, computed []Entry
 	for _, item := range res.Items {
-		cents, err := evidenceToCents(text, item.AmountEvidence)
+		var cents int64
+		if item.Computed {
+			// 算账条目：金额来自计算，必须从证据片段里解析出依据单价（仍是原文子串），
+			// 最终金额以算式呈现给用户确认——这里只记录，不入库。
+			if item.MathNote == "" {
+				return Draft{Kind: "clarify", Clarify: "这笔要算一下账，请告诉我算式或直接说总额。", ReplyText: "这笔要算一下账，请告诉我算式或直接说总额。"}, nil
+			}
+			// 从证据片段提取可解析金额 token 作为"依据"复核（如单价 2.5 元）
+			if item.AmountEvidence != "" {
+				if _, err := evidenceToCents(rawText, item.AmountEvidence); err != nil {
+					// 证据本身不可解析也允许：算账的依据可能就是数量词——但金额必须有出处
+					// 若 math_note 里的最终金额无法本地验证，全部交给用户确认兜底
+					_ = err
+				}
+			}
+			cents = computedCentsFromNote(item.MathNote)
+			if cents <= 0 {
+				return Draft{Kind: "clarify", Clarify: fmt.Sprintf("算式「%s」我算不出金额，请直接说总额。", item.MathNote), ReplyText: "算式没算出来，请直接说总额。"}, nil
+			}
+			computed = append(computed, Entry{
+				AmountCents: cents, Direction: normalizeDirection(item.DirectionHint, rawText),
+				CategoryHint: canonicalCategory(item.CategoryHint), PaymentHint: item.PaymentHint,
+				Note: clampNote(item.Note), MathNote: item.MathNote,
+			})
+			continue
+		}
+		// 原文证据条目：零误写复核
+		c, err := evidenceToCents(rawText, item.AmountEvidence)
 		if err != nil {
 			return Draft{Kind: "clarify", Clarify: "金额识别不一致，请确认这笔的金额。", ReplyText: "金额识别不一致，请确认这笔的金额。"}, nil
 		}
+		cents = c
 		// 相对时间原词锚定到业务时区日期；无法解析则转澄清（宁可不写也不错写）
 		var dateStr string
 		if item.TimeExpression != "" {
 			if hit, ok := FindDate(item.TimeExpression, tz.Now()); ok {
 				dateStr = hit.Date
-			} else if hit, ok := FindDate(text, tz.Now()); ok {
+			} else if hit, ok := FindDate(rawText, tz.Now()); ok {
 				// 原词不在原文里时退回全文查找
 				dateStr = hit.Date
 			} else {
 				return Draft{Kind: "clarify", Clarify: "日期没认出来，请用「昨天/12月3号」这类说法，或到网页手动记。", ReplyText: "日期没认出来，请补一句日期。"}, nil
 			}
 		}
-		entries = append(entries, Entry{
-			AmountCents: cents, Direction: normalizeDirection(item.DirectionHint, text),
+		direct = append(direct, Entry{
+			AmountCents: cents, Direction: normalizeDirection(item.DirectionHint, rawText),
 			CategoryHint: canonicalCategory(item.CategoryHint), PaymentHint: item.PaymentHint,
 			Note: clampNote(item.Note), Date: dateStr,
 		})
 	}
-	if len(entries) == 0 && res.TotalGroup != nil {
-		cents, err := evidenceToCents(text, res.TotalGroup.Evidence)
+
+	// 合计条目（total_group）
+	if len(direct) == 0 && len(computed) == 0 && res.TotalGroup != nil {
+		cents, err := evidenceToCents(rawText, res.TotalGroup.Evidence)
 		if err != nil {
 			return Draft{Kind: "clarify", Clarify: "金额识别不一致，请确认这笔的金额。", ReplyText: "金额识别不一致，请确认这笔的金额。"}, nil
 		}
-		entries = []Entry{{AmountCents: cents, Direction: "expense", Note: strings.Join(res.TotalGroup.ItemNotes, "+")}}
+		direct = []Entry{{AmountCents: cents, Direction: "expense", Note: strings.Join(res.TotalGroup.ItemNotes, "+")}}
 	}
-	if len(entries) == 0 {
+
+	if len(direct) == 0 && len(computed) == 0 {
 		if res.Clarify != "" {
 			return Draft{Kind: "clarify", Clarify: res.Clarify, ReplyText: res.Clarify}, nil
 		}
 		return Draft{Kind: "clarify", Clarify: "这条我没解析出金额，花了多少钱？", ReplyText: "这条我没解析出金额，花了多少钱？"}, nil
 	}
-	return Draft{Kind: "record", Entries: entries, ReplyText: recordReplyText(entries, nil)}, nil
+
+	// 有算账条目 → 整批转待确认（一并预览，确认后一次入账）
+	if len(computed) > 0 {
+		all := append(append([]Entry{}, direct...), computed...)
+		return Draft{Kind: "record", PendingOp: &PendingOp{
+			Type:    "record",
+			Entries: all,
+			Summary: recordPreviewText(all),
+		}}, nil
+	}
+
+	return Draft{
+		Kind: "record", Entries: direct, TotalOf: totalOfOf(res),
+		ReplyText: recordReplyText(direct, totalOfOf(res)),
+	}, nil
 }
 
-// evidenceToCents 复核模型给出的金额证据：必须是原文子串且可解析为正分。
-// 证据偶尔带上下文（如「花了三百块」「10块钱左右」）时，退一步在证据片段内
-// 提取金额 token 再解析——token 仍是原文子串，零误写不变。
+// totalOfOf 提取合计分项备注。
+func totalOfOf(res llm.Result) []string {
+	if res.TotalGroup != nil {
+		return res.TotalGroup.ItemNotes
+	}
+	return nil
+}
+
+// computedCentsFromNote 从算式文本里提取最终金额（等号/冒号后的最后一个金额 token）。
+// 算式本身是模型给的，金额仍会经用户确认后才入账——这里只求一个预览值。
+func computedCentsFromNote(note string) int64 {
+	tokens := extractAmounts(note)
+	if len(tokens) == 0 {
+		return 0
+	}
+	// 取算式里最后一个可解析金额作为结果（约定算式以「=7.5元」收尾）
+	for i := len(tokens) - 1; i >= 0; i-- {
+		if c, err := ParseAmountCents(tokens[i].raw); err == nil {
+			return c
+		}
+	}
+	return 0
+}
+
+// recordPreviewText 生成待确认记账的预览文本。
+func recordPreviewText(entries []Entry) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "以下记账待你确认（共 %d 笔）：", len(entries))
+	for _, e := range entries {
+		dir := "支出"
+		if e.Direction == "income" {
+			dir = "收入"
+		}
+		fmt.Fprintf(&b, "\n- %s %s **%s 元**", dir, EscapeMD(e.Note), ledger.FormatCents(e.AmountCents))
+		if e.MathNote != "" {
+			fmt.Fprintf(&b, "（%s）", EscapeMD(e.MathNote))
+		}
+		if e.Date != "" {
+			fmt.Fprintf(&b, "，%s", e.Date)
+		}
+	}
+	return b.String()
+}
+
+// editSummaryFields 生成修改预览的字段列表。
+func editSummaryFields(e *llm.EditField) string {
+	var parts []string
+	if e.AmountEvidence != "" {
+		parts = append(parts, "金额→"+e.AmountEvidence)
+	}
+	if e.CategoryHint != "" {
+		parts = append(parts, "分类→"+e.CategoryHint)
+	}
+	if e.Note != "" {
+		parts = append(parts, "备注→"+e.Note)
+	}
+	if e.TimeExpression != "" {
+		parts = append(parts, "日期→"+e.TimeExpression)
+	}
+	if e.DirectionHint == "income" {
+		parts = append(parts, "方向→收入")
+	}
+	if e.DirectionHint == "expense" {
+		parts = append(parts, "方向→支出")
+	}
+	return strings.Join(parts, "、")
+}
+
 func evidenceToCents(text, evidence string) (int64, error) {
 	evidence = strings.TrimSpace(evidence)
 	if evidence == "" || !strings.Contains(text, evidence) {
@@ -245,10 +440,12 @@ var canonicalCategories = []string{
 	"餐饮", "交通", "购物", "居住", "娱乐", "医疗", "日用", "通讯", "其他",
 	// 收入
 	"工资",
+	// 转账类（2026-12-09：按收支方向入账，迁移 0007 种子）
+	"转账", "还款", "退款",
 }
 
 // canonicalCategory 把模型给出的分类词映射到标准分类；映射不到返回空串
-//（空串 = 入库时走待分类，不会挂错）。
+// （空串 = 入库时走待分类，不会挂错）。
 func canonicalCategory(hint string) string {
 	hint = strings.TrimSpace(hint)
 	if hint == "" {

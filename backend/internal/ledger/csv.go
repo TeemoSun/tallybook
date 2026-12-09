@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/TeemoSun/tallybook/backend/internal/tz"
 )
@@ -94,4 +95,46 @@ func FormatCents(cents int64) string {
 		cents = -cents
 	}
 	return fmt.Sprintf("%s%d.%02d", sign, cents/100, cents%100)
+}
+
+// ParseInputCents 解析金额文本（如 "28.5"、"35元"）为分。
+// 供模型改账裁决复核使用：金额必须可本地解析；不支持中文数字（改账场景
+// 模型被提示词约束输出阿拉伯数字原文子串）。
+func ParseInputCents(text string) (int64, error) {
+	s := strings.TrimSpace(text)
+	s = strings.TrimSuffix(s, "元")
+	s = strings.TrimSuffix(s, "块")
+	// 元/角/分拆解
+	neg := false
+	if strings.HasPrefix(s, "-") {
+		neg = true
+		s = s[1:]
+	}
+	parts := strings.SplitN(s, ".", 2)
+	if len(parts) == 0 || parts[0] == "" {
+		return 0, fmt.Errorf("金额无法解析: %q", text)
+	}
+	var yuan int64
+	if _, err := fmt.Sscanf(parts[0], "%d", &yuan); err != nil {
+		return 0, fmt.Errorf("金额无法解析: %q", text)
+	}
+	cents := yuan * 100
+	if len(parts) == 2 {
+		frac := parts[1]
+		if len(frac) == 1 {
+			frac += "0"
+		}
+		if len(frac) != 2 {
+			return 0, fmt.Errorf("金额小数位过多: %q", text)
+		}
+		var f int64
+		if _, err := fmt.Sscanf(frac, "%d", &f); err != nil {
+			return 0, fmt.Errorf("金额无法解析: %q", text)
+		}
+		cents += f
+	}
+	if neg {
+		cents = -cents
+	}
+	return cents, nil
 }

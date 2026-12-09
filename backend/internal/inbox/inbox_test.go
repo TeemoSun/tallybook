@@ -119,30 +119,120 @@ func (h *harness) drainReplies() {
 }
 
 func TestWorkerVoidNoDeadlock(t *testing.T) {
-	// 评审 high#1 的回归测试：撤销分支在事务C 内不再嵌套调 ledger
+	// 评审 high#1 的回归测试：撤销现在走确认流（pending_ops → 确认 → 事务外执行），
+	// 事务持有期间不再嵌套调 ledger（原死锁场景天然消失，测试仍保留看门）
 	h := newHarness(t)
 	h.ingestAndWait(t, "午饭 28.5") // #1
-	h.ingestAndWait(t, "撤销 #1")
+	h.ingestAndWait(t, "撤销 #1")   // → pending op
 	var status string
 	if err := h.db.QueryRow(
 		`SELECT status FROM transactions WHERE seq=1`).Scan(&status); err != nil {
 		t.Fatalf("query: %v", err)
 	}
-	if status != "void" {
-		t.Fatalf("status = %s, want void", status)
+	if status != "active" {
+		t.Fatalf("确认前 status = %s, want active", status)
 	}
 	h.drainReplies()
-	if len(h.replies) != 2 || !strings.Contains(h.replies[1], "已撤销") {
+	// 确认执行
+	h.ingestAndWait(t, "确认")
+	if err := h.db.QueryRow(
+		`SELECT status FROM transactions WHERE seq=1`).Scan(&status); err != nil {
+		t.Fatalf("query: %v", err)
+	}
+	if status != "void" {
+		t.Fatalf("确认后 status = %s, want void", status)
+	}
+	h.drainReplies()
+	if len(h.replies) < 2 || !strings.Contains(h.replies[len(h.replies)-1], "已撤销") {
+		t.Fatalf("replies = %v", h.replies)
+	}
+}
+
+func TestWorkerVoidCancel(t *testing.T) {
+	h := newHarness(t)
+	h.ingestAndWait(t, "午饭 28.5") // #1
+	h.ingestAndWait(t, "撤销 #1")
+	h.drainReplies()
+	h.ingestAndWait(t, "取消")
+	h.drainReplies()
+	var status string
+	if err := h.db.QueryRow(
+		`SELECT status FROM transactions WHERE seq=1`).Scan(&status); err != nil {
+		t.Fatalf("query: %v", err)
+	}
+	if status != "active" {
+		t.Fatalf("取消后 status = %s, want active", status)
+	}
+	if !strings.Contains(h.replies[len(h.replies)-1], "已取消") {
 		t.Fatalf("replies = %v", h.replies)
 	}
 }
 
 func TestWorkerVoidUnknownSeq(t *testing.T) {
+	// 编号不存在：pending op 仍落库（模型/本地都不查库），确认时才报不存在
 	h := newHarness(t)
 	h.ingestAndWait(t, "撤销 #99")
 	h.drainReplies()
-	if len(h.replies) != 1 || !strings.Contains(h.replies[0], "没有找到") {
+	if len(h.replies) != 1 || !strings.Contains(h.replies[0], "撤销 #99") {
 		t.Fatalf("replies = %v", h.replies)
+	}
+	h.ingestAndWait(t, "确认")
+	h.drainReplies()
+	if !strings.Contains(h.replies[len(h.replies)-1], "不存在") {
+		t.Fatalf("确认执行 replies = %v", h.replies)
+	}
+}
+
+// 没有待确认操作时回「确认」：不应误执行任何东西。
+func TestConfirmWithNoPendingOp(t *testing.T) {
+	h := newHarness(t)
+	h.ingestAndWait(t, "确认")
+	h.drainReplies()
+	if len(h.replies) != 1 || !strings.Contains(h.replies[0], "没有待确认") {
+		t.Fatalf("replies = %v", h.replies)
+	}
+	var n int64
+	h.db.QueryRow(`SELECT COUNT(*) FROM transactions`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("误产生流水 %d 笔", n)
+	}
+}
+
+// 算账条目：必须转待确认（pending_ops），确认后才入账。
+func TestComputedRecordNeedsConfirm(t *testing.T) {
+	h := newHarness(t)
+	// 本地兜底不会产生 computed；直接注入 pending op 模拟模型算账裁决
+	op := &parsing.PendingOp{
+		Type:    "record",
+		Entries: []parsing.Entry{{AmountCents: 750, Direction: "expense", Note: "三瓶水", MathNote: "3瓶×2.5元=7.5元"}},
+		Summary: "以下记账待你确认（共 1 笔）：\n- 支出 三瓶水 **7.50 元**（3瓶×2.5元=7.5元）",
+	}
+	h.ingestAndWait(t, "买三瓶水 2.5一瓶")
+	h.drainReplies()
+	// 直接落一个 pending op 并确认执行（模拟模型裁决后的确认流）
+	tx, err := h.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	opNo, err := h.store.savePendingOpTx(tx, 1, op, time.Now().UTC().Format(time.RFC3339))
+	if err != nil {
+		tx.Rollback()
+		t.Fatal(err)
+	}
+	if opNo != 1 {
+		t.Fatalf("opNo = %d", opNo)
+	}
+	tx.Commit()
+	h.ingestAndWait(t, "确认")
+	h.drainReplies()
+	var cents int64
+	var seq int64
+	if err := h.db.QueryRow(
+		`SELECT seq, amount_cents FROM transactions WHERE note='三瓶水'`).Scan(&seq, &cents); err != nil {
+		t.Fatalf("computed record not created: %v", err)
+	}
+	if cents != 750 || seq < 1 {
+		t.Fatalf("seq=%d cents=%d", seq, cents)
 	}
 }
 

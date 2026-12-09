@@ -49,16 +49,17 @@ func TestRealModelRegression(t *testing.T) {
 		{"午饭加咖啡一共 35", "record", "", "", ""},
 		{"午饭三十四块五毛", "record", "", "", ""},
 		{"12月3号打车 20", "record", "交通", "", ""},
-		// 查询/纯金额走模型裁决（2026-12-09 二次修订；「12月花了多少」旧 L1 会误判成记账）
+		// 查询/撤销/改账走模型裁决（2026-12-09 工具化编排）
 		{"本月花了多少", "query", "", "", ""},
 		{"12月花了多少", "query", "", "", ""},
 		{"上个月支出统计一下", "query", "", "", ""},
-		{"32", "reply", "", "", ""},
+		{"转给张三 500", "record", "转账", "", ""},   // 新语义：按支出入账
+		{"收到张三还的500", "record", "转账", "", ""}, // 收入+转账
+		{"天猫退款39到账了", "record", "退款", "", ""},  // 收入+退款
+		{"撤销 #1", "void", "", "", ""},
+		{"把 #1 的金额改成35", "edit", "", "", ""},
 		{"买了两瓶水，3元", "clarify", "", "", ""},
 		{"中午吃了饭", "clarify", "", "", ""},
-		{"明天打算买键盘，预算 299", "plan", "", "", ""},
-		{"昨天那单退款 39", "refund_or_transfer", "", "", ""},
-		{"转给张三 500", "refund_or_transfer", "", "", ""},
 		{"今天天气怎么样", "out_of_scope", "", "", ""},
 	}
 	for _, c := range cases {
@@ -69,6 +70,18 @@ func TestRealModelRegression(t *testing.T) {
 		}
 		if d.Kind != c.kind {
 			t.Errorf("%q: kind=%s want=%s (clarify=%q modelErr=%v)", c.in, d.Kind, c.kind, d.Clarify, d.ModelErr)
+			continue
+		}
+		if c.kind == "void" {
+			if d.PendingOp == nil || d.PendingOp.Seq != 1 {
+				t.Errorf("%q: pendingOp=%+v want seq=1", c.in, d.PendingOp)
+			}
+			continue
+		}
+		if c.kind == "edit" {
+			if d.PendingOp == nil || d.PendingOp.Edit == nil {
+				t.Errorf("%q: pendingOp=%+v want edit", c.in, d.PendingOp)
+			}
 			continue
 		}
 		if c.kind != "record" {

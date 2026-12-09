@@ -105,6 +105,8 @@ func run() error {
 	if err := inboxStore.RecoverStartup(); err != nil {
 		log.Printf("startup recover: %v", err)
 	}
+	// 澄清闭环：pipeline 读取 open 草稿上下文（原文+追问）拼进模型输入。
+	pipeline.OpenDraft = inboxStore.OpenDraftContext
 
 	// deps 先建：连接器通过带锁 holder 注入，换绑/回执两侧并发安全。
 	deps := &webapi.WechatDeps{Manager: nil, Store: inboxStore, Settings: store}
@@ -217,6 +219,7 @@ func run() error {
 	// 后台 worker。
 	go inboxStore.RunWorker(ctx)
 	go inboxStore.RunReplyWorker(ctx)
+	go inboxStore.RunPendingOpSweep(ctx)
 
 	mux := webapi.NewRouter(store, ledgerSvc)
 
