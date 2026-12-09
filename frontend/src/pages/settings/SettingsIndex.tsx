@@ -1,11 +1,11 @@
-// 设置目录：三组纵向面板（微信记账 2 / 账本管理 2 / 系统 1）。
-// 桌面：左 176px 标题区（分区底）+ 右入口列（内容面）；手机：组标题在面板顶行。
-// 微信摘要取 GET /api/overview（首页仅请求入口摘要）。
+// 设置目录：三组卡片（微信记账 2 / 账本管理 2 / 系统 1），组标签在卡片外上方。
+// 行＝图标 + 名称 + 说明/状态 + ›。微信摘要取 GET /api/overview。
 import { useEffect, useState } from 'react'
 import type { Nav } from '../../App'
 import { api } from '../../api'
 import type { Overview } from '../../types'
-import { Icon, ICON_ARROW_RIGHT } from '../../ui'
+import { IconChevronRight, IconLink, IconCube, IconLayers, IconClock, IconPulse } from '../../icons'
+import type { ComponentType } from 'react'
 import type { SettingsSub } from './SettingsPage'
 
 export const SETTINGS_ENTRIES: { sub: SettingsSub; name: string; summary: string; group: string }[] = [
@@ -15,6 +15,22 @@ export const SETTINGS_ENTRIES: { sub: SettingsSub; name: string; summary: string
   { sub: 'retention', name: '消息保留', summary: '设置原文和回执的保留天数', group: '账本管理' },
   { sub: 'status', name: '运行状态', summary: '查看收消息时间与队列', group: '系统' },
 ]
+
+/* 设置入口图标：图标语言与分类块一致（hue 走设置专属映射） */
+function settingIconOf(sub: SettingsSub): { Cmp: ComponentType<{ size?: number }>; hue: string } | null {
+  switch (sub) {
+    case 'wechat':
+      return { Cmp: IconLink, hue: 'cat-hue--comm' }
+    case 'model':
+      return { Cmp: IconCube, hue: 'cat-hue--shopping' }
+    case 'categories':
+      return { Cmp: IconLayers, hue: 'cat-hue--home' }
+    case 'retention':
+      return { Cmp: IconClock, hue: 'cat-hue--daily' }
+    case 'status':
+      return { Cmp: IconPulse, hue: 'cat-hue--transfer' }
+  }
+}
 
 function WechatSummary() {
   const [ov, setOv] = useState<Overview | null>(null)
@@ -66,24 +82,34 @@ export function SettingsIndex({ nav }: { nav: Nav }) {
       </div>
       <div className="settings-index">
         {groups.map((g) => (
-          <section className="settings-group panel" key={g.title} aria-label={g.title}>
+          <section className="settings-group" key={g.title} aria-label={g.title}>
             <h2 className="settings-group-title">{g.title}</h2>
-            <div className="entry-list">
-              {g.entries.map((entry) => (
-                <a key={entry.sub} className="entry-card" href={link(entry.sub)} onClick={onClick(link(entry.sub))}>
-                  <span className="row-main">
-                    <span className="entry-name">{entry.name}</span>
-                    {entry.sub === 'wechat' ? (
-                      <WechatSummary />
-                    ) : (
-                      <span className="entry-summary">{entry.summary}</span>
-                    )}
-                  </span>
-                  <span className="entry-arrow" aria-hidden="true">
-                    <Icon d={ICON_ARROW_RIGHT} />
-                  </span>
-                </a>
-              ))}
+            <div className="panel">
+              <div className="entry-list">
+                {g.entries.map((entry) => {
+                  const icon = settingIconOf(entry.sub)
+                  return (
+                    <a key={entry.sub} className="entry-card" href={link(entry.sub)} onClick={onClick(link(entry.sub))}>
+                      {icon && (
+                        <span className={`cat-icon cat-icon--sq cat-hue ${icon.hue}`}>
+                          {icon.Cmp ? <icon.Cmp size={16} /> : null}
+                        </span>
+                      )}
+                      <span className="row-main">
+                        <span className="entry-name">{entry.name}</span>
+                        {entry.sub === 'wechat' ? (
+                          <WechatSummary />
+                        ) : (
+                          <span className="entry-summary">{entry.summary}</span>
+                        )}
+                      </span>
+                      <span className="entry-arrow" aria-hidden="true">
+                        <IconChevronRight size={16} />
+                      </span>
+                    </a>
+                  )
+                })}
+              </div>
             </div>
           </section>
         ))}
@@ -96,7 +122,7 @@ export function SettingsIndex({ nav }: { nav: Nav }) {
 
 /**
  * <1024px：返回设置 + 当前页标题（无横滚目录）。
- * ≥1024px：192px 子目录面板 + 28px 列距 + 最大 640px 正文，顶边对齐。
+ * ≥1024px：192px 子目录 + 28px 列距 + 最大 640px 正文，顶边对齐。
  */
 export function SettingsDetailLayout({
   title,
@@ -127,7 +153,7 @@ export function SettingsDetailLayout({
         </h1>
       </div>
       <div className="detail-layout">
-        <nav className="toc panel" aria-label="设置目录">
+        <nav className="toc" aria-label="设置目录">
           {SETTINGS_ENTRIES.map((entry) => (
             <a
               key={entry.sub}
@@ -146,7 +172,7 @@ export function SettingsDetailLayout({
   )
 }
 
-/** 面板：标题栏（分区底）+ 内容 */
+/** 卡片：标题栏（细下缘）+ 内容 */
 export function SettingsPanel({
   title,
   side,

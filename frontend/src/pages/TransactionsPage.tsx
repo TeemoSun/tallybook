@@ -1,4 +1,4 @@
-// 流水页：页头（记一笔）→ 月结面板（含月份控制）→ 流水明细面板。
+// 流水页：大标题（记一笔）→ 月份条 → 月结卡 → 流水明细卡。
 // 日期带为独立层；桌面加列头；待处理入口固定在明细标题栏右边。
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
@@ -8,11 +8,11 @@ import type { Direction, Transaction } from '../types'
 import {
   Amount,
   BalanceBand,
+  CategoryIcon,
   EmptyState,
   ErrorBlock,
   HeaderPrimaryButton,
-  Icon,
-  ICON_ARROW_RIGHT,
+  MonthStrip,
   PageHeader,
   SkeletonLine,
   useConfirm,
@@ -227,12 +227,12 @@ export function TransactionsPage({
 
   return (
     <div className="page">
-      <PageHeader
-        title="流水"
-        action={<HeaderPrimaryButton label="记一笔" onClick={() => setCreating(true)} />}
-      />
+      <PageHeader title="流水" action={<HeaderPrimaryButton label="记一笔" onClick={() => setCreating(true)} />} />
 
-      {/* 月结面板：月份控制 + 三格指标 */}
+      {/* 月份条 */}
+      <MonthStrip month={month} onMonth={onMonth} currentMonth={currentMonth} />
+
+      {/* 月结卡：淡紫蓝底 */}
       <BalanceBand
         month={month}
         onMonth={onMonth}
@@ -249,7 +249,7 @@ export function TransactionsPage({
         </div>
       )}
 
-      {/* 流水明细面板 */}
+      {/* 流水明细卡 */}
       <section className="panel panel-gap" aria-label="流水明细">
         <div className="panel-head">
           <h2 className="panel-title">流水明细</h2>
@@ -263,13 +263,16 @@ export function TransactionsPage({
               {pendingCount != null && pendingCount > 0 && (
                 <span className="chip chip--count num">{pendingCount > 999 ? '999+' : pendingCount}</span>
               )}
-              <Icon d={ICON_ARROW_RIGHT} />
+              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M10 7l5 5-5 5" />
+              </svg>
             </a>
           </div>
         </div>
 
         {/* 桌面视觉列头（与交易行共用 Grid） */}
         <div className="txn-cols" aria-hidden="true">
+          <span className="txn-col-icon" />
           <span className="txn-col-seq">编号</span>
           <span className="txn-col-note">事项</span>
           <span className="txn-col-cat">分类</span>
@@ -286,6 +289,9 @@ export function TransactionsPage({
             <ul className="txn-list">
               {[92, 72, 84, 64].map((w, i) => (
                 <li className="txn-grid" key={i}>
+                  <span className="txn-cell-icon">
+                    <SkeletonLine w={28} h={28} />
+                  </span>
                   <span className="txn-cell-main">
                     <SkeletonLine w={w} />
                     <SkeletonLine w={w + 40} h={12} />
@@ -332,8 +338,8 @@ export function TransactionsPage({
                       }}
                       aria-label={`编辑 #${tx.seq}，${tx.note || tx.category_name}，${fmtCents(tx.amount_cents)} 元`}
                     >
-                      <span className="txn-cell-seq num" aria-hidden="true">
-                        #{tx.seq}
+                      <span className="txn-cell-icon">
+                        <CategoryIcon name={tx.category_name} />
                       </span>
                       <span className="txn-cell-main">
                         <span className="txn-note">{tx.note || tx.category_name}</span>
@@ -345,13 +351,16 @@ export function TransactionsPage({
                       <span className="txn-cell-amount">
                         <Amount cents={tx.amount_cents} direction={tx.direction as Direction} />
                       </span>
+                      <span className="txn-cell-seq num" aria-hidden="true">
+                        #{tx.seq}
+                      </span>
                     </button>
                   </li>
                 ) : (
                   <li key={tx.id}>
                     <div className="txn-grid txn-grid--void" aria-label={`已撤销 #${tx.seq}`}>
-                      <span className="txn-cell-seq num" aria-hidden="true">
-                        #{tx.seq}
+                      <span className="txn-cell-icon">
+                        <CategoryIcon name={tx.category_name} />
                       </span>
                       <span className="txn-cell-main">
                         <span className="txn-note">
@@ -362,6 +371,9 @@ export function TransactionsPage({
                       <span className="txn-cell-time num" />
                       <span className="txn-cell-amount">
                         <Amount cents={tx.amount_cents} direction={tx.direction as Direction} />
+                      </span>
+                      <span className="txn-cell-seq num" aria-hidden="true">
+                        #{tx.seq}
                       </span>
                     </div>
                   </li>

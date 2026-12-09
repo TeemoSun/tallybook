@@ -7,6 +7,7 @@ import { beijingStamp } from '../lib/date'
 import { fmtCents, yuanFieldError, yuanToCents } from '../lib/money'
 import type { Direction, FailedEvent, PendingDraft } from '../types'
 import { EditPanel, EmptyState, ErrorBlock, Field, LoadingRow, Seg, useConfirm } from '../ui'
+import { IconChevronLeft, IconChevronRight } from '../icons'
 
 const DRAFTS_MAX = 100
 const FAILED_MAX = 50
@@ -202,7 +203,7 @@ export function PendingPage() {
       shownRows.push(
         <EmptyState key="empty" title="没有待补全的草稿" hint="微信消息解析不完整时会出现在这里。" />,
       )
-    drafts?.forEach((g, i) =>
+    drafts?.forEach((g) =>
       shownRows.push(
         <button
           key={g.id}
@@ -219,9 +220,8 @@ export function PendingPage() {
             <span className="row-sub">{beijingStamp(g.created_at) || ''}</span>
           </span>
           <span className="entry-arrow" aria-hidden="true">
-            ›
+            <IconChevronRight size={16} />
           </span>
-          {i === drafts!.length - 1 && null}
         </button>,
       ),
     )
@@ -246,7 +246,7 @@ export function PendingPage() {
             </span>
           </span>
           <span className="entry-arrow" aria-hidden="true">
-            ›
+            <IconChevronRight size={16} />
           </span>
         </button>,
       ),
@@ -259,7 +259,8 @@ export function PendingPage() {
     <div className="page">
       <div className="back-row">
         <a className="back-link" href="#/transactions">
-          ‹ 返回流水
+          <IconChevronLeft size={18} />
+          返回流水
         </a>
       </div>
       <div className="page-head">
@@ -269,7 +270,7 @@ export function PendingPage() {
       </div>
 
       <section className="panel" aria-label="待处理队列">
-        {/* 队列栏：两个等宽选项 */}
+        {/* 队列栏：两个等宽分段选项 */}
         <div className="queue-tabs" role="tablist" aria-label="队列选择">
           <button
             type="button"

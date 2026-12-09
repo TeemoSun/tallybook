@@ -1,17 +1,100 @@
-// 月度概览：页头（导出 CSV）→ 月结面板（复用流水同款）→ 支出/收入分类面板。
-// 分类条以同方向总额为分母的真实占比；1280px 双列并排，390px 纵排。
+// 月度概览：大标题（导出 CSV）→ 月份条 → 月结卡 → 支出/收入分类卡（donut + 条目）。
+// 分类条以同方向总额为分母的真实占比；桌面双列并排，390px 纵排。
 import { useEffect, useState } from 'react'
 import { api } from '../api'
-import { monthOf, todayStr } from '../lib/date'
 import { fmtCents } from '../lib/money'
+import { monthOf, todayStr } from '../lib/date'
 import type { Breakdown, MonthStats } from '../types'
-import { BalanceBand, EmptyState, ErrorBlock, HeaderDownloadLink, PageHeader, SkeletonLine } from '../ui'
+import { BalanceBand, CategoryIcon, EmptyState, ErrorBlock, HeaderDownloadLink, MonthStrip, PageHeader, SkeletonLine } from '../ui'
 
 function pctText(amount: number, total: number): string {
   if (total <= 0) return ''
   const pct = (amount / total) * 100
   if (pct < 0.1) return '<0.1%'
   return `${pct.toFixed(1)}%`
+}
+
+/* donut 段色：primary 由深到浅按占比分配，首段最饱和 */
+const DONUT_STROKES = ['var(--primary)', 'var(--primary-light)', 'var(--primary-soft)', 'color-mix(in srgb, var(--primary) 38%, var(--surface-statement))']
+
+function strokeOf(i: number): string {
+  return DONUT_STROKES[Math.min(i, DONUT_STROKES.length - 1)]
+}
+
+function Donut({ items, total }: { items: Breakdown[]; total: number }) {
+  const R = 54
+  const C = 2 * Math.PI * R
+  // 段间留 2% 缝隙视觉更干净；全月只有一段时画整环
+  let acc = 0
+  const segs = items
+    .filter((b) => b.amount_cents > 0)
+    .map((b, i) => {
+      const ratio = total > 0 ? b.amount_cents / total : 0
+      const seg = { i, ratio, offset: acc }
+      acc += ratio
+      return seg
+    })
+  return (
+    <div className="donut-box">
+      <svg viewBox="0 0 128 128" width="128" height="128" role="img" aria-label={`支出 ${fmtCents(total)} 环形图`}>
+        {/* 轨道 */}
+        <circle cx="64" cy="64" r={R} fill="none" stroke="var(--outline-variant)" strokeWidth="14" />
+        {segs.map((s) => (
+          <circle
+            key={s.i}
+            cx="64"
+            cy="64"
+            r={R}
+            fill="none"
+            stroke={strokeOf(s.i)}
+            strokeWidth="14"
+            strokeDasharray={`${Math.max(s.ratio * C - (segs.length > 1 ? 2.5 : 0), 0.8)} ${C}`}
+            strokeDashoffset={-s.offset * C - (segs.length > 1 ? 1.25 : 0)}
+            transform="rotate(-90 64 64)"
+            strokeLinecap={s.ratio > 0.985 ? 'butt' : 'round'}
+          />
+        ))}
+      </svg>
+      <div className="donut-center">
+        <span className="donut-center-figure num">{fmtCents(total)}</span>
+        <span className="donut-center-label">总支出</span>
+      </div>
+    </div>
+  )
+}
+
+function ExpenseDonutPanel({ items, loading }: { items: Breakdown[] | null; loading: boolean }) {
+  const total = (items ?? []).reduce((s, b) => s + b.amount_cents, 0)
+  const top = (items ?? []).filter((b) => b.amount_cents > 0).slice(0, 4)
+  return (
+    <section className="panel" aria-label="支出分类">
+      <div className="panel-head">
+        <h2 className="panel-title">支出分类</h2>
+      </div>
+      {loading ? (
+        <div style={{ padding: 'var(--panel-pad)' }} aria-hidden="true">
+          <SkeletonLine w={180} h={18} />
+          <div style={{ height: 12 }} />
+          <SkeletonLine w={140} h={18} />
+        </div>
+      ) : items && top.length > 0 ? (
+        <div className="donut-wrap">
+          <Donut items={top} total={total} />
+          <div className="donut-legend">
+            {top.map((b, i) => (
+              <span className="legend-item" key={b.category_id ?? 'none'}>
+                <span className="legend-dot" style={{ background: strokeOf(i) }} aria-hidden="true" />
+                {b.category_name}
+                <span className="legend-pct num">{pctText(b.amount_cents, total)}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <EmptyState title="本月暂无支出" />
+      )}
+    </section>
+  )
 }
 
 function BarList({ items, emptyText }: { items: Breakdown[]; emptyText: string }) {
@@ -24,7 +107,11 @@ function BarList({ items, emptyText }: { items: Breakdown[]; emptyText: string }
         return (
           <li className="bar-row" key={b.category_id ?? 'none'}>
             <div className="bar-line-1">
-              <span className="bar-name">{b.category_name}</span>
+              <CategoryIcon name={b.category_name} square />
+              <span className="bar-name">
+                {b.category_name}
+                <span className="bar-count num">{b.count} 笔</span>
+              </span>
               <span className="bar-figure num">{fmtCents(b.amount_cents)}</span>
             </div>
             <div
@@ -34,8 +121,7 @@ function BarList({ items, emptyText }: { items: Breakdown[]; emptyText: string }
             >
               {ratio > 0 && <div className="bar-fill" style={{ width: `${ratio * 100}%` }} />}
             </div>
-            <div className="bar-line-2">
-              <span>{b.count} 笔</span>
+            <div className="bar-line-2" style={{ justifyContent: 'flex-end' }}>
               <span className="num">{pctText(b.amount_cents, total)}</span>
             </div>
           </li>
@@ -115,16 +201,16 @@ export function OverviewPage({ month, onMonth }: { month: string; onMonth: (m: s
         action={<HeaderDownloadLink label="导出 CSV" href={api.exportCsvUrl(month)} title={`下载 ${month} 流水 CSV`} />}
       />
 
+      <MonthStrip month={month} onMonth={onMonth} currentMonth={currentMonth} />
+
       <BalanceBand
         month={month}
         onMonth={onMonth}
-        currentMonth={currentMonth}
         income={shown ? shown.income_cents : null}
         expense={shown ? shown.expense_cents : null}
         balance={shown ? shown.balance_cents : null}
         loading={loading || (error !== '' && shown != null)}
         stale={error !== '' && shown != null}
-        tint
       />
 
       {error && shown && (
@@ -133,20 +219,13 @@ export function OverviewPage({ month, onMonth }: { month: string; onMonth: (m: s
         </div>
       )}
 
-      {/* 支出/收入分类面板：1280px 等宽并排（列距 28），手机与中屏纵排 */}
-      <div className="breakdown-grid panel-gap">
-        <BreakdownPanel
-          title="支出分类"
-          items={shown ? (shown.expense_breakdown ?? []) : null}
-          emptyText="本月暂无支出"
-          loading={!shown}
-        />
-        <BreakdownPanel
-          title="收入分类"
-          items={shown ? (shown.income_breakdown ?? []) : null}
-          emptyText="本月暂无收入"
-          loading={!shown}
-        />
+      {/* 支出 donut + 支出/收入分类明细：桌面等宽并排，手机纵排 */}
+      <div className="section-gap">
+        <ExpenseDonutPanel items={shown ? (shown.expense_breakdown ?? []) : null} loading={!shown} />
+      </div>
+      <div className="breakdown-grid section-gap">
+        <BreakdownPanel title="支出明细" items={shown ? (shown.expense_breakdown ?? []) : null} emptyText="本月暂无支出" loading={!shown} />
+        <BreakdownPanel title="收入明细" items={shown ? (shown.income_breakdown ?? []) : null} emptyText="本月暂无收入" loading={!shown} />
       </div>
     </div>
   )

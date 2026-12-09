@@ -1,4 +1,4 @@
-// 记账表单：新增与编辑共用（桌面居中面板 / 手机全屏面板）。
+// 记账表单：新增与编辑共用（手机全屏模态居中标题+左上×；桌面居中卡片）。
 // 首屏顺序：支出/收入 → 金额 → 日期 → 分类；备注在主字段之后；支付方式与时刻进"更多信息"。
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
@@ -6,6 +6,7 @@ import { centsToEditable, fmtCents, yuanFieldError, yuanToCents } from '../lib/m
 import { monthOf, todayStr } from '../lib/date'
 import type { Category, Direction, Transaction, TxnInput } from '../types'
 import { EditPanel, Field, Seg } from '../ui'
+import { IconCalendar, IconChevronDown, IconPencil } from '../icons'
 
 export function TxForm({
   open,
@@ -183,26 +184,29 @@ export function TxForm({
           {blockError}
         </p>
       )}
-      <div className="form-actions form-actions--start">
+      <div className="form-actions form-actions--column">
         <button type="button" className="btn btn--primary" disabled={saving || savedOk != null} onClick={() => void submit()}>
           {saving ? '保存中…' : savedOk ? '已保存' : tx ? '保存修改' : '保存'}
         </button>
-        <button type="button" className="btn" onClick={requestClose}>
+        <button type="button" className="link-btn" style={{ justifyContent: 'center' }} onClick={requestClose}>
           取消
         </button>
         {savedOk && savedOk.month !== month && (
-          <button type="button" className="link-btn" onClick={() => onViewMonth(savedOk.month)}>
+          <button type="button" className="link-btn" style={{ justifyContent: 'center' }} onClick={() => onViewMonth(savedOk.month)}>
             查看该月
           </button>
         )}
         {savedOk && (
-          <button type="button" className="link-btn" onClick={onClosed}>
+          <button type="button" className="link-btn" style={{ justifyContent: 'center' }} onClick={onClosed}>
             完成
           </button>
         )}
       </div>
     </>
   )
+
+  /* 日期显示：native input[type=date] 视觉统一由控件样式承担 */
+  const dateDisplay = date ? date.replaceAll('-', '/') : ''
 
   return (
     <EditPanel
@@ -211,6 +215,7 @@ export function TxForm({
       onCloseAttempt={onCloseAttempt}
       dirty={isDirty}
       footer={footer}
+      closeLabel="关闭"
     >
       <form
         noValidate
@@ -260,18 +265,28 @@ export function TxForm({
         </Field>
 
         <Field label="日期" htmlFor="tx-date" error={fieldErrors.date}>
-          <input
-            id="tx-date"
-            ref={dateRef}
-            className="input"
-            type="date"
-            value={date}
-            aria-invalid={fieldErrors.date ? true : undefined}
-            onChange={(e) => {
-              setDate(e.target.value)
-              markDirty()
-            }}
-          />
+          <div className="input-iconwrap">
+            <span className="input-icon" aria-hidden="true">
+              <IconCalendar size={16} />
+            </span>
+            <input
+              id="tx-date"
+              ref={dateRef}
+              className="input input--with-icon"
+              type="date"
+              value={date}
+              aria-invalid={fieldErrors.date ? true : undefined}
+              onChange={(e) => {
+                setDate(e.target.value)
+                markDirty()
+              }}
+            />
+            {/* 视觉层：效果图式 2026/12/09（真实输入框透明覆盖，交互不变） */}
+            <span className="input-date-veil num" aria-hidden="true">
+              {dateDisplay}
+              <span className="input-date-caret" style={{ right: 14 }} />
+            </span>
+          </div>
         </Field>
 
         <Field
@@ -306,24 +321,29 @@ export function TxForm({
         </Field>
 
         <Field label="备注" htmlFor="tx-note">
-          <input
-            id="tx-note"
-            className="input"
-            autoComplete="off"
-            placeholder="午饭、打车…"
-            value={note}
-            onChange={(e) => {
-              setNote(e.target.value)
-              markDirty()
-            }}
-          />
+          <div className="input-iconwrap">
+            <span className="input-icon" aria-hidden="true">
+              <IconPencil size={16} />
+            </span>
+            <input
+              id="tx-note"
+              className="input input--with-icon"
+              autoComplete="off"
+              placeholder="午饭、打车…"
+              value={note}
+              onChange={(e) => {
+                setNote(e.target.value)
+                markDirty()
+              }}
+            />
+          </div>
         </Field>
 
         <details className="collapse" open={moreOpen} onToggle={(e) => setMoreOpen((e.target as HTMLDetailsElement).open)}>
           <summary>
             <span>更多信息</span>
             <span className="collapse-caret" aria-hidden="true">
-              {moreOpen ? '⌃' : '⌄'}
+              <IconChevronDown size={16} />
             </span>
           </summary>
           <div style={{ paddingTop: 12 }}>
@@ -357,7 +377,7 @@ export function TxForm({
 
         {tx && (
           <>
-            <hr className="divider" />
+            <hr className="form-divider" />
             <button type="button" className="link-btn link-btn--danger" onClick={onVoidRequested}>
               撤销这笔流水
             </button>

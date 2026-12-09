@@ -2,27 +2,32 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKe
 import { fmtCents, fmtSigned } from './lib/money'
 import { monthLabel, shiftMonth } from './lib/date'
 import type { Direction } from './types'
+import {
+  IconArrowDownLeft,
+  IconArrowUpRight,
+  IconCalendar,
+  IconChevronDown,
+  IconChevronLeft,
+  IconChevronRight,
+  IconDownload,
+  IconPlus,
+  getCategoryIcon,
+} from './icons'
 
-/* ---------------- 图标（16px 线条，装饰性 aria-hidden） ---------------- */
+/* ---------------- 图标桥接（icons.tsx 统一供给） ---------------- */
 
-export function Icon({ d, label }: { d: string; label?: string }) {
+export function Icon({ children, label }: { children: ReactNode; label?: string }) {
   return (
-    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden={label ? undefined : true} role={label ? 'img' : undefined} aria-label={label} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d={d} />
-    </svg>
+    <span aria-hidden={label ? undefined : true} role={label ? 'img' : undefined} aria-label={label} style={{ display: 'inline-flex' }}>
+      {children}
+    </span>
   )
 }
-
-export const ICON_PLUS = 'M12 5v14M5 12h14'
-export const ICON_DOWNLOAD = 'M12 4v11M6 11l6 6 6-6M5 20h14'
-export const ICON_LEFT = 'M14 6l-6 6 6 6'
-export const ICON_RIGHT = 'M10 6l6 6-6 6'
-export const ICON_ARROW_RIGHT = 'M5 12h14M13 6l6 6-6 6'
 
 /* ---------------- 页头（两页同一套规格） ---------------- */
 
 /**
- * 左栏唯一 h1（手机 28/36、桌面 32/40，700），右栏单个页头动作。
+ * 左栏唯一 h1（手机 22/28、桌面 26/34，700），右栏单个页头动作。
  * 两列 Grid、align-items:center、列距 12px、最小高 44px——标题与按钮共用中线。
  */
 export function PageHeader({ title, action }: { title: string; action?: ReactNode }) {
@@ -36,21 +41,21 @@ export function PageHeader({ title, action }: { title: string; action?: ReactNod
   )
 }
 
-/** 页头主操作：填充按钮 + 左侧 16px 加号（112×44 常规尺寸） */
+/** 页头主操作：浅蓝底按钮 + 左侧 16px 加号（图1 记一笔） */
 export function HeaderPrimaryButton({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <button type="button" className="btn btn--primary btn--head" onClick={onClick}>
-      <Icon d={ICON_PLUS} />
+    <button type="button" className="btn btn--soft btn--head" onClick={onClick}>
+      <IconPlus size={16} />
       {label}
     </button>
   )
 }
 
-/** 页头次操作：描边下载链接 + 左侧 16px 下载图标（112×44 常规尺寸） */
+/** 页头次操作：浅蓝底下载链接 + 左侧 16px 下载图标（图1 导出 CSV） */
 export function HeaderDownloadLink({ label, href, title }: { label: string; href: string; title?: string }) {
   return (
-    <a className="btn btn--outline btn--head" href={href} download title={title}>
-      <Icon d={ICON_DOWNLOAD} />
+    <a className="btn btn--soft btn--head" href={href} download title={title}>
+      <IconDownload size={16} />
       {label}
     </a>
   )
@@ -120,7 +125,7 @@ export function useConfirm(): { confirm: ConfirmFn; dialog: ReactNode } {
             )}
             <button
               type="button"
-              className={`btn ${state.danger ? 'btn--outline btn--danger' : 'btn--primary'}`}
+              className={`btn ${state.danger ? 'btn--danger-solid' : 'btn--primary'}`}
               autoFocus={state.danger !== true}
               onClick={() => settle(true)}
             >
@@ -142,6 +147,7 @@ export function EditPanel({
   onCloseAttempt,
   dirty,
   footer,
+  closeLabel,
   children,
 }: {
   open: boolean
@@ -149,6 +155,8 @@ export function EditPanel({
   onCloseAttempt: () => void
   dirty?: () => boolean
   footer?: ReactNode
+  /** 提供时：手机头部渲染居中标题 + 左上 ×；桌面头部左侧标题 */
+  closeLabel?: string
   children: ReactNode
 }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -188,11 +196,27 @@ export function EditPanel({
         if (e.target === ref.current) attemptRef.current()
       }}
     >
-      <div className="panel-head">
-        <h2 className="panel-title" tabIndex={-1} ref={titleRef}>
-          {title}
-        </h2>
-      </div>
+      {closeLabel !== undefined ? (
+        <div className="sheet-head">
+          <span className="sheet-side">
+            <button type="button" className="appbar-iconbtn" aria-label={closeLabel} onClick={attemptRef.current}>
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+                <path d="M6 6l12 12M18 6L6 18" />
+              </svg>
+            </button>
+          </span>
+          <h2 className="sheet-title" tabIndex={-1} ref={titleRef}>
+            {title}
+          </h2>
+          <span className="sheet-side" />
+        </div>
+      ) : (
+        <div className="panel-head">
+          <h2 className="panel-title" tabIndex={-1} ref={titleRef}>
+            {title}
+          </h2>
+        </div>
+      )}
       <div className="panel-body">{children}</div>
       {footer && <div className="panel-footer">{footer}</div>}
     </dialog>
@@ -240,7 +264,7 @@ export function Field({
   )
 }
 
-/* ---------------- 分段单选（方向键可达） ---------------- */
+/* ---------------- 分段单选（方向键可达；图1 支出↗ / 收入↙） ---------------- */
 
 export function Seg<T extends string>({
   value,
@@ -282,6 +306,9 @@ export function Seg<T extends string>({
           className="seg-btn"
           onClick={() => onChange(o.value)}
         >
+          {/* 收支方向图标：支出↗ 收入↙（其他分段无图标） */}
+          {o.value === 'expense' && <IconArrowUpRight size={15} />}
+          {o.value === 'income' && <IconArrowDownLeft size={15} />}
           {o.label}
         </button>
       ))}
@@ -289,7 +316,7 @@ export function Seg<T extends string>({
   )
 }
 
-/* ---------------- 月份控制（月结面板第一段） ---------------- */
+/* ---------------- 月份控制（月份条） ---------------- */
 
 export function MonthBar({
   month,
@@ -303,11 +330,11 @@ export function MonthBar({
   return (
     <div role="group" aria-label="月份选择" style={{ display: 'flex', alignItems: 'center', gap: 4, width: '100%' }}>
       <button type="button" className="month-nav" aria-label="上一月" onClick={() => onMonth(shiftMonth(month, -1))}>
-        <Icon d={ICON_LEFT} />
+        <IconChevronLeft size={18} />
       </button>
       <span className="month-label num">{monthLabel(month)}</span>
       <button type="button" className="month-nav" aria-label="下一月" onClick={() => onMonth(shiftMonth(month, 1))}>
-        <Icon d={ICON_RIGHT} />
+        <IconChevronRight size={18} />
       </button>
       {currentMonth && month !== currentMonth && (
         <button type="button" className="link-btn month-jump" onClick={() => onMonth(currentMonth)}>
@@ -318,48 +345,49 @@ export function MonthBar({
   )
 }
 
-/* ---------------- 月结面板（流水与概览共用） ---------------- */
+/** 月份条：月份控制独立成行（图1：‹ 2026 年 12 月 ›） */
+export function MonthStrip(props: Parameters<typeof MonthBar>[0]) {
+  return (
+    <div className="month-strip">
+      <MonthBar {...props} />
+    </div>
+  )
+}
+
+/* ---------------- 月结卡（淡紫蓝底；流水与概览共用） ---------------- */
 
 /**
- * 手机：月份一行 → 结余一行（1px 内线分开）→ 两格收支。
- * 桌面（≥600px）：月份 + 结余 + 收入 + 支出 四段横排（段间 1px 细线），数字底部同线。
+ * 手机：结余一行（细内线分开）→ 两格收支。
+ * ≥600px：结余 + 收入 + 支出 三段横排（段间细线），数字底部同线。
  */
 export function BalanceBand({
   income,
   expense,
   balance,
   note,
-  month,
-  onMonth,
-  currentMonth,
   loading,
   stale,
-  tint,
 }: {
   income: number | null
   expense: number | null
   balance: number | null
   note?: string
-  month: string
-  onMonth: (m: string) => void
+  /** 兼容旧签名：月份控制已上移为独立 MonthStrip，这里保留占位 */
+  month?: string
+  onMonth?: (m: string) => void
   currentMonth?: string
   loading?: boolean
   stale?: boolean
-  /** 概览月结用浅蓝底；流水为白底 */
-  tint?: boolean
 }) {
   return (
-    <section className={`panel${tint ? ' statement--tint' : ''}`} aria-label="月结">
+    <section className="statement" aria-label="月结">
       <div className="statement-grid">
-        <div className="statement-cell statement-cell--month">
-          <MonthBar month={month} onMonth={onMonth} currentMonth={currentMonth} />
-        </div>
         <div className="statement-cell statement-cell--balance">
           <span className="statement-label">
             月度结余{note ? `（${note}）` : ''}
           </span>
           {balance == null ? (
-            <SkeletonLine w={140} h={30} />
+            <SkeletonLine w={150} h={32} />
           ) : (
             <span className="statement-figure statement-figure--main num">{fmtCents(balance)}</span>
           )}
@@ -384,12 +412,12 @@ export function BalanceBand({
         </div>
       </div>
       {loading && (
-        <p className="load-note" role="status" style={{ margin: 0, padding: '0 var(--panel-pad) 12px' }}>
+        <p className="load-note" role="status" style={{ margin: 0, padding: '0 var(--sp-4) 12px' }}>
           正在读取…
         </p>
       )}
       {stale && (
-        <p className="load-note" role="status" style={{ margin: 0, padding: '0 var(--panel-pad) 12px', color: 'var(--warning-text)' }}>
+        <p className="load-note" role="status" style={{ margin: 0, padding: '0 var(--sp-4) 12px', color: 'var(--warning-text)' }}>
           更新失败，显示上次结果
         </p>
       )}
@@ -402,6 +430,48 @@ export function BalanceBand({
 /** 方向型金额：收入 "+¥8,800.00"、支出 "−¥28.50"；符号与数字同字号同基线 */
 export function Amount({ cents, direction }: { cents: number; direction: Direction }) {
   return <span className="num">{fmtSigned(cents, direction)}</span>
+}
+
+/* ---------------- 分类图标块 ---------------- */
+
+/** 分类色相图标块：hue 只落在这里（tokens.css .cat-hue--*） */
+export function CategoryIcon({ name, square }: { name?: string; square?: boolean }) {
+  const Cmp = getCategoryIcon(name)
+  const hue = hueClass(name)
+  return (
+    <span className={`cat-icon${square ? ' cat-icon--sq' : ''} cat-hue ${hue}`}>
+      {Cmp ? <Cmp size={16} /> : null}
+    </span>
+  )
+}
+
+function hueClass(name?: string): string {
+  switch (name) {
+    case '餐饮':
+      return 'cat-hue--dining'
+    case '交通':
+      return 'cat-hue--transport'
+    case '购物':
+      return 'cat-hue--shopping'
+    case '居住':
+      return 'cat-hue--home'
+    case '娱乐':
+      return 'cat-hue--fun'
+    case '医疗':
+      return 'cat-hue--medical'
+    case '日用':
+      return 'cat-hue--daily'
+    case '通讯':
+      return 'cat-hue--comm'
+    case '转账':
+    case '还款':
+    case '退款':
+      return 'cat-hue--transfer'
+    case '工资':
+      return 'cat-hue--salary'
+    default:
+      return 'cat-hue--default'
+  }
 }
 
 /* ---------------- 反馈态 ---------------- */
@@ -439,6 +509,16 @@ export function ErrorBlock({ message, onRetry, flat }: { message: string; onRetr
       )}
     </div>
   )
+}
+
+/* ---------------- 表单装饰图标（供页面用） ---------------- */
+
+export function FieldCalendarIcon() {
+  return <IconCalendar size={16} />
+}
+
+export function FieldChevron() {
+  return <IconChevronDown size={16} />
 }
 
 /* ---------------- 串行轮询：页面可见才跑，卸载即停 ---------------- */

@@ -1,11 +1,12 @@
-// 流水分类：列表面板顶栏放"流水分类"与"新增分类"，下方收支选择，再分启用/停用。
+// 流水分类：卡片顶栏放"流水分类"与"新增分类"，下方收支分段选择，分类行带 hue 图标。
 // 管理页读取 include_disabled=1；新增编辑与危险操作在具体详情语境。
 import { Fragment, useCallback, useEffect, useState } from 'react'
 import type { Nav } from '../../App'
 import { api } from '../../api'
 import type { Category, Direction } from '../../types'
-import { EmptyState, ErrorBlock, Field, LoadingRow, Seg, useConfirm, type ConfirmFn } from '../../ui'
+import { EmptyState, ErrorBlock, Field, LoadingRow, Seg, useConfirm, type ConfirmFn, CategoryIcon } from '../../ui'
 import { SettingsDetailLayout, SettingsPanel } from './SettingsIndex'
+import { IconChevronRight } from '../../icons'
 
 const NAME_MAX_BYTES = 20
 
@@ -80,7 +81,7 @@ function CategoryManager({
         <button type="button" className="btn btn--outline" style={{ minWidth: 0 }} disabled={busy != null} onClick={() => void toggle()}>
           {busy === 'toggle' ? '处理中…' : cat.enabled ? '停用分类' : '启用分类'}
         </button>
-        <button type="button" className="btn btn--outline btn--danger" style={{ minWidth: 0 }} disabled={busy != null} onClick={() => void remove()}>
+        <button type="button" className="btn btn--danger-solid" style={{ minWidth: 0 }} disabled={busy != null} onClick={() => void remove()}>
           {busy === 'delete' ? '删除中…' : '删除分类'}
         </button>
         <button type="button" className="btn" style={{ minWidth: 0 }} onClick={onDone}>
@@ -170,7 +171,7 @@ export function CategoriesSettingsPage({ nav }: { nav: Nav }) {
 
   return (
     <SettingsDetailLayout title="流水分类" active="categories" nav={nav}>
-      {/* 列表面板：顶栏 = 标题 + 新增分类入口 */}
+      {/* 列表卡片：顶栏 = 标题 + 新增分类入口（图1 屏5） */}
       <SettingsPanel
         title="流水分类"
         side={
@@ -182,7 +183,7 @@ export function CategoriesSettingsPage({ nav }: { nav: Nav }) {
             )}
             <button
               type="button"
-              className="btn btn--primary btn--head"
+              className="btn btn--soft btn--head"
               style={{ minWidth: 0 }}
               onClick={() => {
                 document.getElementById('cat-name')?.focus()
@@ -221,27 +222,33 @@ export function CategoriesSettingsPage({ nav }: { nav: Nav }) {
         {!cats && !error && <LoadingRow label="正在读取…" />}
         {cats && shown.length === 0 && !error && <EmptyState title="这个方向还没有分类" hint="先在下方新增一个分类。" />}
         {cats && shown.length > 0 && (
-          <div className="list-rows" style={{ margin: '8px -20px -4px', border: '1px solid var(--row-divider)', borderRadius: 8, overflow: 'hidden' }}>
+          <div
+            className="list-rows"
+            style={{ margin: '8px calc(-1 * var(--panel-pad)) -4px', borderTop: '1px solid var(--row-divider)' }}
+          >
             {shown.map((c, i) => (
               <Fragment key={c.id}>
                 {i === enabledCount && (
-                  <p className="subband settings-group-title" style={{ padding: '0 16px' }}>
+                  <p className="subband settings-group-title" style={{ padding: '8px var(--panel-pad)', margin: 0 }}>
                     已停用
                   </p>
                 )}
                 <button
                   type="button"
                   className="list-row list-row--link"
-                  style={{ padding: '12px 16px' }}
+                  style={{ padding: '12px var(--panel-pad)' }}
                   onClick={() => setManageId(c.id)}
                   aria-label={`管理分类 ${c.name}，${c.enabled ? '启用中' : '已停用'}`}
                 >
+                  <CategoryIcon name={c.name} square />
                   <span className="row-main">
                     <span className="row-title">{c.name}</span>
-                    <span className="row-sub">{c.enabled ? '启用中，点入可停用' : '已停用，点入可恢复'}</span>
+                  </span>
+                  <span className="row-sub" style={{ whiteSpace: 'nowrap' }}>
+                    {c.enabled ? '启用中' : '已停用'}
                   </span>
                   <span className="entry-arrow" aria-hidden="true">
-                    ›
+                    <IconChevronRight size={16} />
                   </span>
                 </button>
               </Fragment>

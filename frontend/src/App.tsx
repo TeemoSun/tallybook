@@ -4,6 +4,7 @@ import { OverviewPage } from './pages/OverviewPage'
 import { PendingPage } from './pages/PendingPage'
 import { TransactionsPage } from './pages/TransactionsPage'
 import { SettingsPage, type SettingsSub } from './pages/settings/SettingsPage'
+import { IconBook, IconChart, IconGear, IconLedger, IconPlus, IconSearch } from './icons'
 import { EmptyState } from './ui'
 
 export type Route =
@@ -34,16 +35,6 @@ function parseHash(): Route {
   const m = /^\/settings(\/(wechat|model|categories|retention|status))?$/.exec(raw)
   if (m) return { name: 'settings', sub: (m[2] as SettingsSub) ?? null, raw }
   return { name: 'unknown', raw }
-}
-
-// 簿本图标（16–20px 内联 SVG，细描边 currentColor）
-function BookIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M12 6.5C10.4 5 8 4.5 5.5 4.7c-.8.1-1.5.7-1.5 1.5v11.6c0 1 .9 1.8 1.9 1.7 2.3-.2 4.5.3 6.1 1.7 1.6-1.4 3.8-1.9 6.1-1.7 1 .1 1.9-.7 1.9-1.7V6.2c0-.8-.7-1.4-1.5-1.5C16 4.5 13.6 5 12 6.5Z" />
-      <path d="M12 6.5v14" />
-    </svg>
-  )
 }
 
 export default function App() {
@@ -134,23 +125,26 @@ export default function App() {
   else if (route.name === 'settings') content = <SettingsPage sub={route.sub} nav={nav} />
   else
     content = (
-      <div className="page page-narrow">
+      <div className="page">
         <h1 className="page-title" tabIndex={-1}>
           页面不存在
         </h1>
-        <EmptyState
-          title="这个地址没有对应页面"
-          hint="链接可能已过期，可以从流水页重新进入。"
-          action={
-            <a className="btn btn--outline" href="#/transactions" onClick={linkTo('/transactions')}>
-              回到流水
-            </a>
-          }
-        />
+        <div className="panel section-gap">
+          <EmptyState
+            title="这个地址没有对应页面"
+            hint="链接可能已过期，可以从流水页重新进入。"
+            action={
+              <a className="btn btn--soft" href="#/transactions" onClick={linkTo('/transactions')}>
+                回到流水
+              </a>
+            }
+          />
+        </div>
       </div>
     )
 
   const activeTab = route.name === 'overview' ? 'overview' : route.name === 'settings' ? 'settings' : 'transactions'
+  const onTransactions = route.name === 'transactions'
 
   return (
     <div className="app-shell">
@@ -168,9 +162,10 @@ export default function App() {
       <header className="appbar">
         <div className="appbar-inner">
           <a className="brand" href="#/transactions" onClick={linkTo('/transactions')}>
-            <BookIcon />
+            <IconBook size={20} />
             TallyBook
           </a>
+          <div className="appbar-spacer" />
           <nav className="appbar-nav" aria-label="主导航">
             <a
               className="appbar-link"
@@ -197,11 +192,61 @@ export default function App() {
               设置
             </a>
           </nav>
+          {/* 手机端顶栏动作（图1）：搜索视觉锚点 + 记一笔；搜索钮仅装饰性入口，真搜索未实现 */}
+          <button
+            type="button"
+            className="appbar-iconbtn"
+            aria-hidden="true"
+            tabIndex={-1}
+            aria-label="搜索（即将上线）"
+            onClick={(e) => e.preventDefault()}
+          >
+            <IconSearch size={19} />
+          </button>
+          <button
+            type="button"
+            className="appbar-iconbtn appbar-iconbtn--accent"
+            aria-label="记一笔"
+            onClick={() => nav.go('/transactions')}
+            title="记一笔"
+          >
+            <IconPlus size={19} />
+          </button>
         </div>
       </header>
       <main id="main-content" tabIndex={-1}>
         {content}
       </main>
+      {/* 手机底部标签栏（图1/图2）：流水 / 概览 / 设置 */}
+      <nav className="tabbar" aria-label="底部导航">
+        <a
+          className={`tab-item${onTransactions ? ' tab-item--link' : ''}`}
+          href="#/transactions"
+          aria-current={activeTab === 'transactions' ? 'page' : undefined}
+          onClick={linkTo('/transactions')}
+        >
+          <IconLedger />
+          流水
+        </a>
+        <a
+          className="tab-item"
+          href="#/overview"
+          aria-current={activeTab === 'overview' ? 'page' : undefined}
+          onClick={linkTo('/overview')}
+        >
+          <IconChart />
+          概览
+        </a>
+        <a
+          className="tab-item"
+          href="#/settings"
+          aria-current={activeTab === 'settings' ? 'page' : undefined}
+          onClick={linkTo('/settings')}
+        >
+          <IconGear />
+          设置
+        </a>
+      </nav>
     </div>
   )
 }

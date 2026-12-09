@@ -1,44 +1,48 @@
 ---
 name: TallyBook
-description: 自托管单人轻账本——纸白账册：纸白底、墨色排版、低饱和青墨强调，横线与金额列承担层级，一部用于核账的数字账册
+description: 自托管单人轻账本——iOS 质感的蓝紫单强调账本：白卡浅灰蓝画布、彩色分类图标块、金额一律墨色，底部标签栏与卡片化分区
 colors:
-  primary: "#23645c"
-  on-primary: "#fffdfa"
-  surface: "#f7f5ef"
-  surface-container: "#fffdfa"
-  surface-muted: "#eeeae1"
-  on-surface: "#232a27"
-  on-surface-variant: "#4d5751"
-  on-surface-tertiary: "#626b63"
-  outline-variant: "#d9d4c9"
-  control-border: "#827d71"
-  surface-selected: "#e2eee8"
-  chart-fill: "#486e64"
-  income-text: "#326448"
-  warning-text: "#865317"
-  error-text: "#9d4037"
+  primary: "#6366f1"
+  primary-text: "#4f46e5"
+  on-primary: "#ffffff"
+  surface: "#f6f7fa"
+  surface-container: "#ffffff"
+  surface-raised: "#f3f4fb"
+  surface-statement: "#edefff"
+  on-surface: "#111827"
+  on-surface-variant: "#5c6773"
+  on-surface-tertiary: "#5f6b7a"
+  outline-variant: "#e5e7eb"
+  control-border: "#d4d7e0"
+  primary-light: "#eef0ff"
+  on-primary-light: "#4348c2"
+  warning-text: "#92580a"
+  warning-surface: "#fdf1dd"
+  error-text: "#c22f3c"
+  error-surface: "#fbe7ea"
+  chart-fill: "#6366f1"
 typography:
   display:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
-    fontSize: "32px"
+    fontSize: "22px"
     fontWeight: 700
-    lineHeight: "40px"
+    lineHeight: "28px"
     letterSpacing: "0.01em"
   section:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
-    fontSize: "18px"
+    fontSize: "17px"
     fontWeight: 600
-    lineHeight: "26px"
+    lineHeight: "24px"
   balance:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
-    fontSize: "44px"
+    fontSize: "28px"
     fontWeight: 700
-    lineHeight: "52px"
+    lineHeight: "36px"
   body:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
-    fontSize: "16px"
+    fontSize: "15px"
     fontWeight: 400
-    lineHeight: "24px"
+    lineHeight: "22px"
   sub:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
     fontSize: "14px"
@@ -46,14 +50,14 @@ typography:
     lineHeight: "20px"
   micro:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif"
-    fontSize: "12px"
+    fontSize: "11px"
     fontWeight: 400
-    lineHeight: "18px"
+    lineHeight: "16px"
 rounded:
-  chip: "4px"
-  control: "8px"
-  dialog: "14px"
-  band: "10px"
+  chip: "9999px"
+  control: "12px"
+  panel: "16px"
+  icon: "10px"
   full: "9999px"
 spacing:
   space1: "4px"
@@ -69,16 +73,16 @@ spacing:
 
 ## Overview
 
-**North Star: 一本用于核账的数字账册——纸白底、墨色排版、低饱和青墨。**
+**North Star: 一部 iOS 质感的蓝紫单强调账本——白卡浮在浅灰蓝画布上，彩色分类图标块承担辨识，金额一律墨色。**
 
-接近账册的特征来自行基线、日期分组、编号和金额的机械对齐，不来自卡片与阴影。层级靠排版与横线：实底顶栏、稳定的导航下缘、日组分隔线；交互重点由青墨（`--primary`）集中表达。月结用一条有细线边界的浅色带，分类明细用短条和数字，其余大面积保持近纸白或墨炭色。
+接近原生记账 App 的特征来自：8pt 网格上的白卡（16px 圆角、轻阴影、1px 描边）、淡紫蓝月结卡、hue 只落在 24–32px 分类图标块上、底部标签栏（手机）。层级靠卡片分区与字重阶梯，交互强调由蓝紫（`--primary` 一族）集中表达。
 
 **Key Characteristics:**
-- 色彩角色制：CSS 一律引用语义变量，禁止裸色值；收入/待处理/错误各走文字变体（`--income-text` / `--warning-text` / `--error-text`）
-- 每一个数字——金额、净额、统计值、占比、编号——挂在 `.num`（tabular-nums）下；金额统一 `¥` 符号 + 千分位 + 两位小数；方向永远"符号＋颜色"双编码
-- 账页行：桌面表头为 **编号 / 事项 / 时刻 / 金额**，手机两列紧凑排布；撤销行保留原位与编号（灰化 + 删除线 + "已撤销"标签）
-- 触控目标 ≥44px；输入与按钮圆角 8px，对话框 14px，状态小标签 4px；阴影只属于覆盖层（对话框、编辑面板）
-- 动效只用于切换与面板反馈（约 120–180ms），遵循减少动态效果设置；状态默认即时切换
+- 色彩角色制：CSS 一律引用语义变量，禁止裸色值；分类色相走 `.cat-hue--*` 块（浅色=浅底深线条，深色=统一蓝紫族）
+- 每一个数字挂在 `.num`（tabular-nums）下；金额统一 `¥` + 千分位 + 两位小数、`−`(U+2212)；**金额一律墨色，方向靠符号**（+/−）
+- 手机 <600px 底部标签栏（流水/概览/设置，毛玻璃+安全区）；≥600px 顶栏导航
+- 触控 ≥44px；按钮/输入 12px 圆角、卡片 16px；卡片轻阴影，覆盖层重阴影
+- 图标全部内联 SVG（`icons.tsx`，24 网格 stroke 1.7），无 emoji、无图标库
 - `?theme=light|dark` 验收开关；默认跟随系统，主题切换同时更新 `color-scheme`
 
 ## Colors
@@ -87,149 +91,149 @@ spacing:
 
 | 角色 | 浅色 | 暗色 | 用途 |
 |---|---|---|---|
-| `--surface` | #f7f5ef | #191e1c | 页面底色 |
-| `--surface-container` | #fffdfa | #222724 | 输入、对话框、扫码与编辑面板 |
-| `--surface-muted` | #eeeae1 | #2d3530 | 月结区、悬停、图表轨道 |
-| `--on-surface` | #232a27 | #eaece5 | 主文字、支出、结余 |
-| `--on-surface-variant` | #4d5751 | #c1c9bf | 说明、标签 |
-| `--on-surface-tertiary` | #626b63 | #a4afa6 | 编号、时间、次要信息 |
-| `--outline-variant` | #d9d4c9 | #444d47 | 分隔线 |
-| `--control-border` | #827d71 | #818d84 | 控件识别所需的边线 |
-| `--primary` | #23645c | #8dcdc0 | 主按钮、链接、焦点、选中下划线 |
-| `--on-primary` | #fffdfa | #172921 | 主按钮文字 |
-| `--surface-selected` | #e2eee8 | #2b3d37 | 选中与按下背景 |
-| `--income-text` | #326448 | #96c9a8 | 收入数字、正常状态 |
-| `--warning-text` | #865317 | #e4bd7d | 待处理、需要重新扫码 |
-| `--error-text` | #9d4037 | #f3a6a0 | 错误与破坏性操作 |
-| `--chart-fill` | #486e64 | #82af9f | 两组分类条填充（以标题区分收支） |
+| `--surface` | #f6f7fa | #0b0f17 | 页面画布 |
+| `--surface-container` | #ffffff | #141a24 | 卡片、顶栏、对话框 |
+| `--surface-raised` | #f3f4fb | #1d2533 | 分区带、图标浅底、次要按钮 |
+| `--surface-statement` | #edefff | #1a2138 | 月结淡紫蓝卡 |
+| `--on-surface` | #111827 | #eceff7 | 标题、金额、正文 |
+| `--on-surface-variant` | #5c6773 | #a7afc2 | 说明、标签（≥4.5:1） |
+| `--on-surface-tertiary` | #5f6b7a | #99a2b6 | 时间、编号、净额 |
+| `--outline-variant` | #e5e7eb | #2a3444 | 卡片描边、分隔线、进度轨道 |
+| `--control-border` | #d4d7e0 | #3a4557 | 输入/分段控件边线 |
+| `--primary` | #6366f1 | #a6b4ff | 主按钮、donut 主段、进度条、焦点 |
+| `--primary-text` | #4f46e5 | #b7c1ff | 白底上的链接、当前 tab 文字（≥4.5:1） |
+| `--primary-light` | #eef0ff | #2a3558 | 次要按钮底、分段选中底 |
+| `--on-primary-light` | #4348c2 | #c6d0ff | 浅蓝底上的文字与图标 |
+| `--warning-text / --warning-surface` | #92580a / #fdf1dd | #f5b544 / rgba | 待处理、需要重新扫码 |
+| `--error-text / --error-surface` | #c22f3c / #fbe7ea | #f4727f / rgba | 错误文案、危险按钮（浅红底红字） |
+| `--chart-fill` | #6366f1 | #a6b4ff | 分类进度条填充 |
+
+### 分类色相（hue 只落在图标块上）
+
+浅色：餐饮橙 #ea7a1e · 交通蓝 #3b6fe0 · 购物/待分类蓝紫 #5759d6 · 居住绿 #199a67 · 娱乐紫 #9636cf · 医疗红 #d24a4a · 日用/工资琥珀 #b17a12 · 通讯青 #1991ab · 转账/还款/退款石板 #5f6c85 · 其他灰 #5d6675（底为各自 10% 浅色）。
+深色统一为蓝紫族（评审板"单一蓝紫强调"）：底 rgba(166,180,255,.14–.16)，线条 #a6b4ff 一族。
 
 ### Named Rules
 
-**The One-Accent Rule.** 唯一强调色是青墨 `--primary`；强调的稀缺就是它的可用性。`--error-text` 是角色不是第二强调色——只在破坏性与错误语境出现。
+**The One-Accent Rule.** 交互强调唯一来自蓝紫一族（primary / primary-light / surface-icon）；彩色只出现在分类图标块，不参与交互语义。
 
-**The Numbers-Wear-Color Rule.** 语义色只落在数字、方向符号、状态标签与数据条上，永不上按钮底色或大面积外观件；方向永远"符号＋颜色"双编码；彩色小字必须走 `*-text` 变体（≥4.5:1）。
+**The Ink-Money Rule.** 金额一律墨色，方向靠 +/− 符号表达；红/绿不再编码收支。
 
-**The Semantic-Variable Rule.** 颜色一律引用角色变量，CSS 里不许出现裸色值；换主题不改结构。
+**The Semantic-Variable Rule.** 颜色一律引用角色变量；分类 hue 经 `.cat-hue--*` 块映射，CSS 不写裸色值。
 
 ## Typography
 
-**Font:** 系统无衬线栈 + 中文系统回退（-apple-system, 'PingFang SC', 'HarmonyOS Sans SC', 'Noto Sans SC', …），无 webfont。金额与编号一律等宽数字特性（`.num`：tabular-nums）。
+**Font:** 系统无衬线栈 + 中文系统回退，无 webfont。金额、编号、统计一律 `.num`（tabular-nums）。
 
-### 字阶
+### 字阶（8pt 体系 · H1 28 / H2 22 / H3 17 / Body 15 / Caption 13）
 
 | 台阶 | 手机 | 桌面 | 字重 | 用途 |
 |---|---|---|---|---|
-| 页面标题 | 26/34 | 32/40 | 700 | 每页唯一主标题 |
-| 结余大数字 | 32/40 | 44/52 | 700 | 概览与月结横带（唯一大数字） |
-| 区块标题 | 18/26 | 同 | 600 | 表单区块、分类组 |
-| 正文/输入 | 16/24 | 同 | 400–650 | 行标题、输入、按钮 |
-| 标签/次要 | 14/20 | 同 | 500 | 字段标签、说明、日组标题 |
-| 时间/编号 | 12/18 | 同 | 400 | 编号、时刻、最浅元信息 |
-
-超长月总额按 44 → 36 → 28 → 20px 降档，宽度不足时允许在千分位组间换行。
+| 结余大数字 (H1) | 28/36 | 34/42 | 700 | 月结卡主数字 |
+| 页面标题 (H2) | 22/28 | 26/34 | 700 | 每页唯一主标题 |
+| 卡片标题 (H3) | 17/24 | 同 | 600 | 卡片标题、分组标题 |
+| 正文 | 15/22 | 同 | 400–650 | 行标题、输入、按钮 |
+| Caption | 13/18 | 同 | 400–600 | 标签、时间、编号、净额 |
+| Micro | 11/16 | 同 | 400–600 | 金额下编号、tab 文字 |
 
 ### Named Rules
 
 **The Tabular Ledger Rule.** 每一个数字都挂在 `.num` 下；列对齐是这本账可信的机械来源。
 
-**The Copy-Is-Plain Rule.** 文案用动词、用用户的话；错误说清问题与恢复路径；副文用中文标点自然连接。
+**The Copy-Is-Plain Rule.** 文案用动词、用用户的话；错误说清问题与恢复路径；加载态以 … 收尾。
 
 ## Layout
 
-| 视口 | 页边距与顶栏 | 内容编排 |
+| 视口 | 页边距 | 内容编排 |
 |---|---|---|
-| 320–599px | 16px，顶栏约 52px，触控 ≥44px | 单列；编辑占满视口 |
-| 600–1023px | 24px，顶栏 56px | 主内容居中，读取列最多 760px |
-| ≥1024px | 32px+，顶栏 56px | 全站内容对齐 1120px 网格；流水=主账列+272px 月结列（列距 32）；概览并列收支明细；设置目录两列，子页 192px 目录+正文（表单正文最多 640px） |
+| 320–599px | 16px，底栏 56px+安全区 | 单列卡片流；底部标签栏；编辑占满视口 |
+| 600–1023px | 24px | 主内容居中，顶栏导航 |
+| ≥1024px | 32px | 1120px 网格；概览收支双列；设置子页 192px 目录+正文（表单 ≤640px） |
 
-**固定 chrome：** 实底顶栏（surface 底 + 下缘分隔线）：左侧 TallyBook 字标，右侧三个文字链接；当前入口用字重 + 青墨下划线标出（`aria-current="page"`）。无底部标签栏、无悬浮按钮、无滚动替换标题。
+**固定 chrome：** 顶栏（毛玻璃白底+发丝线）：左书本图标+TallyBook，右侧搜索/加号圆钮与（≥600px）三个胶囊导航链接；当前入口=浅蓝底胶囊。手机底部标签栏：三项（图标+文字），当前=蓝紫。
 
-**流水首屏信息顺序：** 标题和操作 → 月份 → 月结 → 最近记录；桌面月结在右列与第一组流水顶端对齐。
+**流水首屏信息顺序：** 标题和操作 → 月份条（独立白卡）→ 月结卡 → 流水明细卡。
 
 ## Elevation & Depth
 
-实底页面与横线承担分区；阴影只属于覆盖层：
-
 | 档位 | 用途 |
 |---|---|
-| 平面 | 页面、横带、行、输入（边线与底色显形） |
-| 覆盖层 | 对话框与编辑面板：`0 12px 32px` 柔影 + 14px 圆角 |
-
-月结横带：`--surface-muted` 底 + `--outline-variant` 细线边界 + 10px 圆角——"账册上的浅色带"，不是卡片堆叠。
+| 卡片 | 白底 + 1px 描边 + 16px 圆角 + `0 1px 2px rgba(17,24,39,.05), 0 4px 16px rgba(17,24,39,.04)` |
+| 覆盖层 | 对话框与编辑面板：`0 16px 48px rgba(17,24,39,.24)` + 16px 圆角 |
+| 深色 | 卡片阴影近无（`0 1px 2px rgba(0,0,0,.4)`），靠描边与抬升底色分层 |
 
 ## Shapes
 
 | 档位 | 值 | 用途 |
 |---|---|---|
-| chip | 4px | 状态小标签（已撤销、已连接、需重扫） |
-| control | 8px | 输入、按钮、选择器 |
-| band | 10px | 月结横带、表单区块 |
-| dialog | 14px | 对话框、编辑面板 |
-| full | 9999px | 进度条轨道与填充 |
+| panel | 16px | 卡片、月份条、月结卡 |
+| control | 12px | 按钮、输入、分段、下拉 |
+| icon | 10px | 32px 分类管理图标块 |
+| full | 9999px | 流水行图标块、tab、chip、进度条 |
 
 ## Components
 
 ### 应用壳与导航
 
-顶栏三链接（流水/概览/设置）；子页保持所属一级入口高亮，页内提供"返回设置/返回流水"。hash 路由，有效站内路径可复制/刷新/前进/后退；未知路径给"回到流水"；"跳到主内容"链接阻止 hash 误切换；切页后聚焦页面标题（程序化聚焦不画焦点框）。
+手机底部标签栏 + 桌面顶栏胶囊链接；子页保持所属一级入口高亮，页内提供"返回设置/返回流水"。hash 路由可复制/刷新/前进/后退；未知路径给"回到流水"；"跳到主内容"链接；切页后聚焦页面标题。
 
-### 月结横带（Balance Band）— 签名组件
+### 月结卡（Balance Band）— 签名组件
 
-一条浅色带：**本月结余**是唯一大数字（符号＋`¥`＋千分位），右侧收入/支出两个对齐的支持数字；负结余带减号并用 `--error-text`。手机先结余后并排收支；桌面横带可入流水右列。
+淡紫蓝底（`--surface-statement`）圆角卡：**月度结余**是唯一大数字（H1），细内线下收入/支出两列（桌面三段横排，段间细线，数字底部同线）。金额一律墨色。
 
 ### 账页行（Txn Row）— 签名组件
 
-桌面四列：编号 12/18（tertiary）/ 事项两行制（标题 body 650：备注||分类；副文 sub tertiary：分类，支付方式·时刻）/ 时刻 / 金额右对齐（符号＋`¥`＋两位小数，收入绿、支出墨）。手机两列：左事项右金额+编号。撤销行：灰化+删除线+"已撤销" chip，保留原位与编号，不可聚焦。日组标题：**今天/昨天·M月D日** + 右侧当日净额（有游标时写"已加载小计"）。
+行 = 28px 分类图标块（hue 圆形）+ 事项两行制（标题 body 550；副文 caption tertiary：支付方式）+ 右侧金额（+/−¥ 千分位）+ 金额下编号 #N（micro tertiary）。桌面六列：图标/编号/事项/分类/时刻/金额，配列头。撤销行：删除线+全灰+灰度图标+"已撤销" chip，保留原位与编号。日组带（浅灰底）：今天/昨天·M月D日 + 当日净额。
+
+### 概览 donut（签名组件）
+
+支出分类卡：128px SVG 环形图（`--primary` 由深到浅按占比分段，段间 2.5px 缝，轨道 `--outline-variant`），中心 ¥总额/总支出；右侧单列图例（色点+名称+占比）。支出/收入明细卡：行 = 32px 方角图标块 + 名称+N笔 + 金额 + 4px 进度条（轨道 outline，填充 chart-fill）+ 占比右对齐。
 
 ### 编辑面板（Edit Panel）
 
-原生 `dialog.showModal()`：桌面 560px 居中卡片，手机全屏；标题即焦点落点（"记一笔" / "编辑 #106"）。表单顺序：方向 → 金额 → 日期 → 分类 → 备注 → 更多信息（支付方式/时刻，有值默认展开）。页脚"取消/保存"；编辑态底部独立"撤销这笔流水"。保存成功显示返回编号；跨月给出"查看该月"。Esc/点背景/取消统一经未保存守卫（继续编辑/放弃修改，破坏性确认默认聚焦取消）。
-
-### 表单字段（Field）
-
-标签置顶（`label` 关联）、输入左对齐长文本；错误与帮助经 `aria-describedby` 就近显示；校验用实际契约（金额 0.01–99,999.99 两位小数；分类名 UTF-8 20 字节；保留期 1–365；超时 1000–120000ms）。密钥用密码框，"已设置，留空保留"只作说明——掩码永不进输入框。
-
-### 设置目录与详情
-
-目录行 = 名称 + 一行摘要 + 指向符号，整行链接；手机单列分组（微信记账/账本管理/系统），桌面两列。子页 192px 目录 + 正文；表单区块 10px 圆角细线框。设置表单走基线/草稿模型：只提交变更字段，保存成功以 PUT 返回值刷新基线并清空密钥输入；返回、一级导航与浏览器后退共享未保存守卫（继续编辑/放弃修改）。
-
-### 分类占比条（Bar List）
-
-分类名+金额（上行）、轨道+填充（中行）、笔数+占比（下行，右对齐）；分母为同方向总额，宽度即真实占比；极小占比显示 `<0.1%`；分母为零省略条。PC 行内并排，手机条独占一行。`--chart-fill` 双组同色，以标题区分收支。
+原生 `dialog.showModal()`：桌面 560px 居中卡片（左对齐标题头），手机全屏（居中标题+左上 ×，`sheet-head`）。表单顺序：方向（分段：支出↗/收入↙，选中=浅蓝底）→ 金额 → 日期（日历图标+2026/12/09 视觉层）→ 分类 → 备注（铅笔图标）→ 更多信息折叠。页脚主按钮全宽+取消文字按钮（手机）；编辑态独立"撤销这笔流水"。保存成功返回编号；跨月"查看该月"。Esc/点背景/取消统一未保存守卫。
 
 ### 确认框（Confirm）
 
-原生 `dialog.showModal()`、14px 圆角、文案左对齐；破坏性确认默认聚焦取消；Esc=取消；叠层时最上层处理 Esc。统一处理放弃修改/撤销/删除/解绑确认。
+原生 dialog、16px 圆角、标题与文案居中、右下主/次按钮；手机双列等宽；破坏性=浅红底红字按钮、默认聚焦取消；Esc=取消。
+
+### 设置目录与详情
+
+组标签在卡片外上方（caption 灰）；行 = 32px 方角 hue 图标块 + 名称 + 摘要/状态 + ›。子页 192px 目录（胶囊高亮）+ 正文；表单契约不变（金额 0.01–99,999.99、分类名 20 字节、保留期 1–365、超时 1000–120000ms）。
+
+### 分类管理
+
+顶栏"新增分类"浅蓝钮；方向分段；行 = 32px hue 图标块 + 名称 + "启用中/已停用" + ›；已停用组以浅灰小标题隔开；管理动作（停用/删除/返回）在行内 callout 展开区。
 
 ### 状态件
 
-chip 状态标签（4px 圆角，语义色文字）；骨架占位保留关键高度；空态明确对象与下一步（空月份首选操作是"记一笔"）；失败就地重试；轮询静默刷新不抢焦点，只有有意义的状态转移播报。
+chip 状态标签（胶囊）；骨架占位保留关键高度；空态明确对象与下一步；失败就地重试；轮询静默刷新不抢焦点。
 
 ## Do's and Don'ts
 
 ### Do:
 
 - **Do** 用语义变量说话；新数值先进 DESIGN.md 再进 CSS。
-- **Do** 层级靠排版与横线：日组分隔线、竖直金额基线、字重阶梯。
-- **Do** 每一个数字挂 `.num`；金额带 `¥` 与千分位；方向符号＋颜色双编码。
-- **Do** 为每项请求安排加载/成功/空/失败/重试；旧数据保留时标明时间或归属。
-- **Do** `:focus-visible` 2px 青墨环；`env(safe-area-inset-bottom)` 全程让位；`prefers-reduced-motion` 下禁用动效。
+- **Do** hue 只落在分类图标块；深色模式统一蓝紫族。
+- **Do** 每一个数字挂 `.num`；金额带 ¥ 与千分位；方向符号编码。
+- **Do** 卡片分区 + 8pt 间距（4/8/12/16/24/32）；触控 ≥44px；`env(safe-area-inset-bottom)` 全程让位。
+- **Do** `:focus-visible` 2px 蓝紫环；`prefers-reduced-motion` 下禁用动效。
 
 ### Don't:
 
-- **Don't** 卡片堆叠立层级、毛玻璃、渐变横幅、中点串、全大写 eyebrow、每区块 fade-in-up。
-- **Don't** 给平面内容加阴影（The Flat Rule）；阴影只属于对话框与编辑面板。
-- **Don't** 悬浮加号按钮、底部标签栏、滚动替换标题——入口在页头与顶栏。
-- **Don't** 红/绿上外观件、第二强调色、裸色值直写 CSS、原色小字（必须 `*-text` 变体）。
-- **Don't** 把掩码值或清除哨兵写进输入框/URL/诊断输出。
-- **Don't** 装饰性动画或全局 transition；状态即时切换。
+- **Don't** 红绿编码收支金额；第二交互强调色；裸色值直写 CSS。
+- **Don't** 卡片套卡片（嵌套描边卡）；平面内容重阴影；渐变横幅；全大写 eyebrow。
+- **Don't** 悬浮加号按钮（入口在顶栏圆钮与页头按钮）；滚动替换标题。
+- **Don't** emoji 或外链图标库代替内联 SVG；装饰性动画或全局 transition。
 - **Don't** window.confirm/window.alert：确认走统一对话框组件。
+- **Don't** 把掩码值或清除哨兵写进输入框/URL/诊断输出。
 
 ## 断点与验收基准
 
 | 检查 | 基准 |
 |---|---|
 | 视口 | 320×640 / 390×844 / 768×1024 / 1280×900 亮暗两色无横向溢出 |
-| 对比度 | 文字 ≥4.5:1；焦点与控件边界 ≥3:1；主按钮文字约 6.78:1 / 8.45:1 |
-| 触控 | ≥44px；手机常规流水行约 64px |
+| 对比度 | 文字 ≥4.5:1（variant 5.05–5.76 / tertiary 4.75–4.95 / primary-text 6.29，暗色全部 ≥6.8）；impeccable detect 0 findings |
+| 触控 | ≥44px；手机流水行 ≥64px |
 | 主题 | 跟随系统 + `?theme=light|dark` 开关，切换更新 `color-scheme` |
+| 图标 | 全部内联 SVG（icons.tsx），分类 hue 块 28/32px |
