@@ -4,7 +4,7 @@ import { OverviewPage } from './pages/OverviewPage'
 import { PendingPage } from './pages/PendingPage'
 import { TransactionsPage } from './pages/TransactionsPage'
 import { SettingsPage, type SettingsSub } from './pages/settings/SettingsPage'
-import { IconBook, IconChart, IconGear, IconLedger, IconPlus, IconSearch } from './icons'
+import { IconBook, IconChart, IconGear, IconLedger } from './icons'
 import { EmptyState } from './ui'
 
 export type Route =
@@ -192,26 +192,6 @@ export default function App() {
               设置
             </a>
           </nav>
-          {/* 手机端顶栏动作（图1）：搜索视觉锚点 + 记一笔；搜索钮仅装饰性入口，真搜索未实现 */}
-          <button
-            type="button"
-            className="appbar-iconbtn"
-            aria-hidden="true"
-            tabIndex={-1}
-            aria-label="搜索（即将上线）"
-            onClick={(e) => e.preventDefault()}
-          >
-            <IconSearch size={19} />
-          </button>
-          <button
-            type="button"
-            className="appbar-iconbtn appbar-iconbtn--accent"
-            aria-label="记一笔"
-            onClick={() => nav.go('/transactions')}
-            title="记一笔"
-          >
-            <IconPlus size={19} />
-          </button>
         </div>
       </header>
       <main id="main-content" tabIndex={-1}>
