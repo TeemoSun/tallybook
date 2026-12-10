@@ -4,8 +4,8 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { fmtCents } from '../lib/money'
 import { monthOf, todayStr } from '../lib/date'
-import type { Breakdown, MonthStats } from '../types'
-import { BalanceBand, CategoryIcon, EmptyState, ErrorBlock, HeaderDownloadLink, MonthStrip, PageHeader, SkeletonLine } from '../ui'
+import type { Breakdown, PeriodKind, RangeStats } from '../types'
+import { BalanceBand, CategoryIcon, EmptyState, ErrorBlock, HeaderDownloadLink, MonthStrip, PageHeader, Seg, SkeletonLine } from '../ui'
 
 function pctText(amount: number, total: number): string {
   if (total <= 0) return ''
@@ -160,25 +160,64 @@ function BreakdownPanel({
   )
 }
 
+// 期间切换：月（跟随月份条）/季/年（由所选月份推导）/全部
+type OverviewPeriod = Extract<PeriodKind, 'month' | 'quarter' | 'year' | 'all'>
+
+const PERIOD_TABS: { value: OverviewPeriod; label: string }[] = [
+  { value: 'month', label: '月' },
+  { value: 'quarter', label: '季' },
+  { value: 'year', label: '年' },
+  { value: 'all', label: '全部' },
+]
+
+// 由月份推导该口径的 value：月=YYYY-MM；季=YYYY-Qn；年=YYYY
+function periodValueOf(period: OverviewPeriod, month: string): string | undefined {
+  if (period === 'month') return month
+  if (period === 'year') return month.slice(0, 4)
+  if (period === 'quarter') {
+    const q = Math.floor((Number(month.slice(5, 7)) - 1) / 3) + 1
+    return `${month.slice(0, 4)}-Q${q}`
+  }
+  return undefined
+}
+
+// 口径标题（all 有专用文案，其余沿用月份条推导）
+function periodTitle(period: OverviewPeriod, value?: string): string {
+  switch (period) {
+    case 'month':
+      return `${value} 月结`
+    case 'quarter':
+      return `${value} 季度`
+    case 'year':
+      return `${value} 年度`
+    case 'all':
+      return '全部账单'
+  }
+}
+
 export function OverviewPage({ month, onMonth }: { month: string; onMonth: (m: string) => void }) {
-  const [stats, setStats] = useState<MonthStats | null>(null)
-  const [statsMonth, setStatsMonth] = useState<string | null>(null)
+  const [period, setPeriod] = useState<OverviewPeriod>('month')
+  const [stats, setStats] = useState<RangeStats | null>(null)
+  // 请求指纹（口径+月份）：回包校验，慢响应不得覆盖新口径
+  const [statsKey, setStatsKey] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [tick, setTick] = useState(0)
 
   const currentMonth = monthOf(todayStr())
+  const value = periodValueOf(period, month)
+  const reqKey = `${period}|${value ?? ''}`
 
   useEffect(() => {
     let staleReq = false
     setError('')
     setLoading(true)
     api
-      .stats(month)
+      .stats(period, { value })
       .then((s) => {
         if (staleReq) return
         setStats(s)
-        setStatsMonth(month)
+        setStatsKey(reqKey)
       })
       .catch((e) => {
         if (!staleReq) setError(e instanceof Error ? e.message : String(e))
@@ -189,19 +228,32 @@ export function OverviewPage({ month, onMonth }: { month: string; onMonth: (m: s
     return () => {
       staleReq = true
     }
-  }, [month, tick])
+  }, [reqKey, tick])
 
-  const sameMonth = statsMonth === month
-  const shown = sameMonth ? stats : null
+  const sameReq = statsKey === reqKey
+  const shown = sameReq ? stats : null
 
   return (
     <div className="page">
       <PageHeader
-        title="月度概览"
+        title="概览"
         action={<HeaderDownloadLink label="导出 CSV" href={api.exportCsvUrl(month)} title={`下载 ${month} 流水 CSV`} />}
       />
 
       <MonthStrip month={month} onMonth={onMonth} currentMonth={currentMonth} />
+
+      {/* 期间切换（月/季/年跟随月份条推导；全部=记账以来） */}
+      <div className="period-strip">
+        <Seg
+          value={period}
+          options={PERIOD_TABS}
+          onChange={setPeriod}
+          ariaLabel="统计期间"
+        />
+        <span className="period-strip-title" aria-live="polite">
+          {periodTitle(period, value)}
+        </span>
+      </div>
 
       <BalanceBand
         income={shown ? shown.income_cents : null}
@@ -213,7 +265,11 @@ export function OverviewPage({ month, onMonth }: { month: string; onMonth: (m: s
 
       {error && shown && (
         <div className="panel panel-gap">
-          <ErrorBlock message={`更新失败，显示上次结果（${statsMonth}）。`} onRetry={() => setTick((t) => t + 1)} flat />
+          <ErrorBlock
+            message={`更新失败，显示上次结果（${periodTitle(period, value)}）。`}
+            onRetry={() => setTick((t) => t + 1)}
+            flat
+          />
         </div>
       )}
 
@@ -222,8 +278,18 @@ export function OverviewPage({ month, onMonth }: { month: string; onMonth: (m: s
         <ExpenseDonutPanel items={shown ? (shown.expense_breakdown ?? []) : null} loading={!shown} />
       </div>
       <div className="breakdown-grid section-gap">
-        <BreakdownPanel title="支出明细" items={shown ? (shown.expense_breakdown ?? []) : null} emptyText="本月暂无支出" loading={!shown} />
-        <BreakdownPanel title="收入明细" items={shown ? (shown.income_breakdown ?? []) : null} emptyText="本月暂无收入" loading={!shown} />
+        <BreakdownPanel
+          title="支出明细"
+          items={shown ? (shown.expense_breakdown ?? []) : null}
+          emptyText={period === 'all' ? '还没有支出' : '本期暂无支出'}
+          loading={!shown}
+        />
+        <BreakdownPanel
+          title="收入明细"
+          items={shown ? (shown.income_breakdown ?? []) : null}
+          emptyText={period === 'all' ? '还没有收入' : '本期暂无收入'}
+          loading={!shown}
+        />
       </div>
     </div>
   )

@@ -26,14 +26,25 @@ export interface Breakdown {
   count: number
 }
 
-export interface MonthStats {
-  month: string
+// 统计期间口径（/api/stats period 参数与响应 period 字段）
+export type PeriodKind = 'month' | 'quarter' | 'year' | 'all' | 'range'
+
+// 任意期间收支统计（GET /api/stats 响应；月/季/年/全部/自定义区间）
+export interface RangeStats {
+  period: { kind: PeriodKind; value?: string; start?: string; end?: string }
+  direction?: Direction
   income_cents: number
   expense_cents: number
   balance_cents: number
+  income_count: number
+  expense_count: number
   income_breakdown: Breakdown[] | null
   expense_breakdown: Breakdown[] | null
+  scope_note?: string
 }
+
+// 旧月结契约（MonthStats）已由 RangeStats 覆盖，保留别名方便逐步迁移
+export type MonthStats = RangeStats
 
 export interface Category {
   id: number

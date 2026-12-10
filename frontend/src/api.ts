@@ -3,7 +3,8 @@ import type {
   Category,
   Direction,
   FailedEvent,
-  MonthStats,
+  PeriodKind,
+  RangeStats,
   Overview,
   ParseDraft,
   PendingDraft,
@@ -62,13 +63,24 @@ export const api = {
   },
   voidTx(id: number): Promise<void> {
     return request(`/api/transactions/${id}/void`, { method: 'POST' })
-  },
-  stats(month: string): Promise<MonthStats> {
-    return request<MonthStats>(`/api/stats?month=${month}`).then((s) => ({
+  },  // 统计：period=month|quarter|year|all|range；month 参数走 month+value 等价形式
+  stats(
+    period: PeriodKind,
+    opts?: { value?: string; startDate?: string; endDate?: string },
+  ): Promise<RangeStats> {
+    const q = new URLSearchParams({ period })
+    if (opts?.value) q.set('value', opts.value)
+    if (opts?.startDate) q.set('start_date', opts.startDate)
+    if (opts?.endDate) q.set('end_date', opts.endDate)
+    return request<RangeStats>(`/api/stats?${q}`).then((s) => ({
       ...s,
       income_breakdown: s.income_breakdown ?? [],
       expense_breakdown: s.expense_breakdown ?? [],
     }))
+  },
+  /** 月份口径便捷封装（旧调用点等价 month 参数） */
+  monthStats(month: string): Promise<RangeStats> {
+    return api.stats('month', { value: month })
   },
   exportCsvUrl(month: string): string {
     return `/api/export.csv?month=${month}`

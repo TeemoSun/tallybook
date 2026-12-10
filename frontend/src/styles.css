@@ -438,6 +438,36 @@ a {
   box-shadow: var(--shadow-card);
 }
 
+/* 期间切换条：分段（月/季/年/全部）+ 当前口径标题 */
+.period-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin-bottom: var(--panel-gap);
+}
+
+/* 4 档分段：覆盖 .seg 默认两列，窄屏也保持单行 */
+.period-strip .seg {
+  grid-template-columns: repeat(4, 1fr);
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.period-strip .seg-btn {
+  padding: 0 var(--sp-3);
+}
+
+.period-strip-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--on-surface-variant);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .month-nav {
   display: inline-flex;
   align-items: center;

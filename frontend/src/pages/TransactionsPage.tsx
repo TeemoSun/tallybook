@@ -92,7 +92,7 @@ export function TransactionsPage({
     setStatsStale(false)
     setStatsError('')
     api
-      .stats(month)
+      .monthStats(month)
       .then((s) => {
         if (stale) return
         setStats({ income: s.income_cents, expense: s.expense_cents, balance: s.balance_cents })
