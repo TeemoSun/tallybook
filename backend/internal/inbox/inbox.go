@@ -229,6 +229,10 @@ func (s *Store) handleEvent(ctx context.Context, eventID int64, text, sender, ct
 			added = append(added, addedTx{seq: seq, note: e.Note, cat: catName, cents: e.AmountCents, date: txnDate, income: e.Direction == "income"})
 		}
 		replyText = composeRecordReply(added, today)
+		// 大额入账提醒：金额 ≥ 阈值（settings，默认 100 元）时在回执尾部
+		// 追加本月第 N 笔计数。查询用事务内连接（单写连接红线：事务持有期间
+		// 不得再对 *sql.DB 发查询）。查询失败不阻断入账——提醒是锦上添花。
+		replyText = s.appendBigTxNoticeTx(tx, added, today, replyText)
 		// 澄清闭环：本次是从草稿回答入账的，顺手把草稿关掉
 		if draftNo > 0 {
 			tx.Exec(`UPDATE pending_drafts SET status='resolved', updated_at=? WHERE id=? AND status='open'`, now, draftNo)
@@ -577,6 +581,37 @@ func commitReplyAndDone(tx *sql.Tx, eventID int64, replyText, now string) error 
 		return fmt.Errorf("事件置done失败 ev=%d: %w", eventID, err)
 	}
 	return nil
+}
+
+// appendBigTxNoticeTx 事务C内：本次入账含 ≥ 阈值金额时，在回执尾部追加
+// 「这是本月第 N 笔 ≥X 元大额」。N 含本次（先插入后查询，见调用点顺序）。
+// settings 未配置用默认 100 元；查询失败静默返回原文（提醒不阻断入账）。
+func (s *Store) appendBigTxNoticeTx(tx *sql.Tx, added []addedTx, today, replyText string) string {
+	bigDefault := int64(10000) // 100.00 元
+	threshold := s.settings.Int("stats.big_amount_cents", bigDefault)
+	if threshold <= 0 {
+		threshold = bigDefault
+	}
+	maxCents := int64(0)
+	for _, a := range added {
+		if !a.income && a.cents > maxCents {
+			maxCents = a.cents
+		}
+	}
+	if maxCents < threshold {
+		return replyText
+	}
+	monthStart := today[:7] + "-01"
+	var n int64
+	if err := tx.QueryRow(
+		`SELECT COUNT(*) FROM transactions
+		 WHERE status='active' AND direction='expense' AND amount_cents >= ?
+		   AND txn_date >= ? AND txn_date < date(?, '+1 month')`,
+		threshold, monthStart, monthStart,
+	).Scan(&n); err != nil || n == 0 {
+		return replyText
+	}
+	return fmt.Sprintf("%s\n（这是本月第 %d 笔 ≥%s 元大额）", replyText, n, ledger.FormatCents(threshold))
 }
 
 // saveDraft 保存待确认草稿（事务C内）。

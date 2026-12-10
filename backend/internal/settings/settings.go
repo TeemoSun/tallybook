@@ -76,6 +76,7 @@ var Specs = []Spec{
 	{Key: "wechat.channel_version", Validate: nonEmpty},
 	{Key: "retention.raw_days", Validate: intRange(1, 365)},
 	{Key: "retention.reply_days", Validate: intRange(1, 365)},
+	{Key: "stats.big_amount_cents", Validate: intRange(1, 9999999)},
 }
 
 func spec(key string) (Spec, bool) {

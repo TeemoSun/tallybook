@@ -312,6 +312,45 @@ func TestRecordReplyMarkdownFormat(t *testing.T) {
 	}
 }
 
+// 大额入账提醒：≥阈值（默认 100 元）的支出入账后，回执尾部追加本月第 N 笔计数；
+// 小额与收入不触发；settings 改阈值后生效。
+func TestBigTxNotice(t *testing.T) {
+	h := newHarness(t)
+	// 300 元支出：超过默认阈值
+	h.ingestAndWait(t, "买了个耳机 300")
+	h.drainReplies()
+	if len(h.replies) != 1 || !strings.Contains(h.replies[0], "本月第 1 笔 ≥100.00 元大额") {
+		t.Fatalf("replies = %v", h.replies)
+	}
+	// 200 元：第 2 笔
+	h.ingestAndWait(t, "饭钱 200")
+	h.drainReplies()
+	if len(h.replies) != 2 || !strings.Contains(h.replies[1], "本月第 2 笔") {
+		t.Fatalf("replies = %v", h.replies)
+	}
+	// 50 元：不触发
+	h.ingestAndWait(t, "水 50")
+	h.drainReplies()
+	if len(h.replies) != 3 || strings.Contains(h.replies[2], "大额") {
+		t.Fatalf("小额不应触发: %v", h.replies[2])
+	}
+	// 收入大额不触发（口径仅支出）
+	h.ingestAndWait(t, "收到工资 8000")
+	h.drainReplies()
+	if len(h.replies) != 4 || strings.Contains(h.replies[3], "大额") {
+		t.Fatalf("收入不应触发: %v", h.replies[3])
+	}
+	// 提高阈值到 500 元 → 原有记录都不再算大额
+	if err := h.store.settings.Update(map[string]string{"stats.big_amount_cents": "50000"}); err != nil {
+		t.Fatalf("put: %v", err)
+	}
+	h.ingestAndWait(t, "充电器 150")
+	h.drainReplies()
+	if len(h.replies) != 5 || strings.Contains(h.replies[4], "大额") {
+		t.Fatalf("阈值调整后 150 元不应触发: %v", h.replies[4])
+	}
+}
+
 func TestIngestIdempotent(t *testing.T) {
 	h := newHarness(t)
 	in := Inbound{Channel: "wechat", BotID: "b", ConversationID: "c",
