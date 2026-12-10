@@ -94,10 +94,14 @@ jobs:
           [ "$(docker inspect -f '{{.State.Health.Status}}' "$app_root")" = "healthy" ]
           curl -fsS http://127.0.0.1:18086/healthz | grep -q '"ok"'
           curl -fsS http://127.0.0.1:18086/ | grep -q "TallyBook"
-          # API 写路径走 CSRF 守卫：无 Sec-Fetch-Site 头应 403
+          # CSRF 守卫（语义见 webapi/csrf.go）：明确 cross-site 写请求 403；
+          # 缺失 Sec-Fetch-Site 放行守卫（部分内核不携带该头），空 body 落业务校验 400
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18086/api/transactions \
+            -H 'Content-Type: application/json' -H 'Sec-Fetch-Site: cross-site' -d '{}')
+          [ "$code" = "403" ]
           code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18086/api/transactions \
             -H 'Content-Type: application/json' -d '{}')
-          [ "$code" = "403" ]
+          [ "$code" != "403" ]
           docker rm -f "$app_root"
 
           # 显式 UID 1000（部署主机 常见用户态）：全新数据卷首次写
