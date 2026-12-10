@@ -84,11 +84,11 @@ func (p *Pipeline) toolExecutor() llm.ToolExecutor {
 			if err != nil {
 				return "", err
 			}
-			if d := a["direction"].(string); d == "income" || d == "expense" {
+			if d, _ := a["direction"].(string); d == "income" || d == "expense" {
 				scope.Direction = ledger.Direction(d)
 			}
-			if c := strings.TrimSpace(a["category"].(string)); c != "" {
-				scope.Include = []string{c}
+			if c, _ := a["category"].(string); strings.TrimSpace(c) != "" {
+				scope.Include = []string{strings.TrimSpace(c)}
 			}
 			n := clampInt(a, 1, ledger.TopMaxN, ledger.TopDefaultN)
 			var minCents int64
@@ -131,7 +131,7 @@ func (p *Pipeline) toolExecutor() llm.ToolExecutor {
 			if err != nil {
 				return "", err
 			}
-			if d := a["direction"].(string); d == "income" || d == "expense" {
+			if d, _ := a["direction"].(string); d == "income" || d == "expense" {
 				scope.Direction = ledger.Direction(d)
 			}
 			ns, err := p.Ledger.NoteStats(scope, clampInt(a, 1, ledger.NoteMaxN, ledger.NoteDefaultN))
