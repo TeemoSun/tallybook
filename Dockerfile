@@ -28,6 +28,11 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY backend/ ./backend/
+# 前端产物只认 stage1 的构建输出（检出里的 dist 是 gitignore 占位，禁止渗入镜像）：
+# 先断言产物存在，再整体覆盖到 embed 目录。缺这步曾发布出只嵌 .gitkeep 的空壳镜像。
+COPY --from=frontend-builder /app/backend/internal/web/dist/ ./backend/internal/web/dist/
+RUN test -f ./backend/internal/web/dist/index.html \
+    || { echo "前端产物缺失：stage1 未输出 dist/index.html"; exit 1; }
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     go build -buildvcs=false -trimpath -ldflags='-s -w' -o /build/tallybook ./backend/cmd/tallybook

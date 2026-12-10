@@ -1,0 +1,21 @@
+# 构建上下文只需要：Dockerfile、go.mod/go.sum、backend/ 与 frontend/ 源码。
+# backend/internal/web/dist 必须排除——检出里它是 gitignore 占位（只有 .gitkeep），
+# 一旦渗入镜像，go:embed 就只嵌到 .gitkeep，网页会变成目录列表。
+# 镜像内的前端产物一律只认 stage1（frontend-builder）的构建输出。
+.git
+.github
+.agents
+.impeccable
+.vscode
+deploy
+docs
+scripts
+*.md
+data
+*.db
+*.db-wal
+*.db-shm
+.env
+backend/internal/web/dist
+frontend/dist
+frontend/node_modules
