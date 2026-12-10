@@ -66,7 +66,7 @@ func TestPipelineModelDecidesQueryAndReply(t *testing.T) {
 		return stubModelServer(t, `{"intent":"edit","seq":5,"edit":{"amount_evidence":"35","note":"","category_hint":"","direction_hint":"","payment_hint":"","time_expression":""},"items":[],"total_group":null,"clarify":null,"scope_note":null}`)
 	}}
 	d, err = p2.ParseMessage(context.Background(), "把 #5 改成 35", anchor)
-	if err != nil || d.Kind != "edit" || d.PendingOp == nil || d.PendingOp.Seq != 5 {
+	if err != nil || d.Kind != "edit" || d.PendingOp == nil || d.PendingOp.Seq != 5 || d.PendingOp.EditAmountCents != 3500 {
 		t.Fatalf("edit: kind=%s op=%+v err=%v", d.Kind, d.PendingOp, err)
 	}
 	// 模型把「转给张三 500」裁决为 record+转账分类（新语义：按支出入账）
@@ -118,6 +118,46 @@ func TestPipelineModelFailureFallback(t *testing.T) {
 		if err != nil || d.Kind != c.kind {
 			t.Fatalf("%q: kind=%s err=%v (clarify=%q)", c.in, d.Kind, err, d.Clarify)
 		}
+	}
+}
+
+func TestPipelineComputedEdit(t *testing.T) {
+	const message = "把 #5 的金额改成 3 瓶水，每瓶 2.5 元"
+	for _, tc := range []struct {
+		name     string
+		evidence string
+		note     string
+		cents    int64
+	}{
+		{name: "算式结果", evidence: "2.5 元", note: "3瓶*2.5元=7.5元", cents: 750},
+		{name: "数量依据和全角等号", evidence: "3 瓶", note: "3瓶×2.5元＝7.5元", cents: 750},
+		{name: "缺少算式", evidence: "2.5 元"},
+		{name: "只有单价", note: "3瓶×2.5元"},
+		{name: "等号后缺少金额", note: "3瓶×2.5元="},
+		{name: "结果是零", note: "2.5元-2.5元=0元"},
+		{name: "结果超出上限", note: "100×1000元=100000元"},
+		{name: "依据不在原文", evidence: "3.5 元", note: "3瓶×3.5元=10.5元"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result := llm.Result{Intent: "edit", Seq: 5, Edit: &llm.EditField{
+				Computed: true, MathNote: tc.note, AmountEvidence: tc.evidence,
+			}}
+			draft, err := (&Pipeline{}).applyModelResult(result, message)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.cents == 0 {
+				if draft.Kind != "clarify" || draft.PendingOp != nil {
+					t.Fatalf("draft = %+v, want clarify without pending op", draft)
+				}
+				return
+			}
+			if draft.Kind != "edit" || draft.PendingOp == nil ||
+				draft.PendingOp.EditAmountCents != tc.cents ||
+				!strings.Contains(draft.PendingOp.Summary, "金额→7.50 元（"+EscapeMD(tc.note)+"）") {
+				t.Fatalf("kind=%s pending op=%+v", draft.Kind, draft.PendingOp)
+			}
+		})
 	}
 }
 

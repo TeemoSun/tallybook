@@ -266,7 +266,7 @@ QQ WS 收到 C2C_MESSAGE_CREATE
 | L3 云端模型（glm-5.3-flash，`reasoning_effort=low`，可配置） | **所有消息一律先过 L3（2026-12-09 三次修订：工具化编排）**：带只读查询工具循环（`search_transactions`/`month_stats`/`list_categories`，≤4 轮，超限强制出裁决），输出结构化意图 record/query/void/edit/clarify/out_of_scope（**plan/refund_or_transfer/reply 已删**：plan 归 out_of_scope；转账/还款/退款按收支方向+「转账/还款/退款」分类入账；reply 由澄清闭环替代）；query 由模型查工具后组织回答；void/edit 由模型定位 seq，后端一律转待确认（pending_ops）绝不直接执行；算账金额（computed）转待确认给用户过目算式；备注语义质量与分类由模型负责（提示词约束 + `canonicalCategory` 白名单二次收敛，白名单含转账/还款/退款） | 超时/空/坏 JSON 重试 ≤2，仍失败 → 降级 L2 本地兜底 |
 | L2 本地金额与日期（兜底） | 仅在模型未配置或调用失败时执行：查询/纯金额走本地启发式（`isQueryMonth`/`matchReplyIntent`）；中文数字+小数+元角分；`一共` 合并；`两瓶…3元` 总价歧义检测；相对日期（含「刚刚/刚才」=今天）以 `sent_at` 锚定 Asia/Shanghai。转账/还款/退款兜底暂维持「不入账」提示（模型在位时才入账） | 模型失败且本地可解析 → 正常入账；本地也无法解析 → pending_draft |
 
-后端复核（零误写不变）：`amount_evidence` 必须是原文连续子串且可解析出正分数——整串不可解析时允许在证据片段内提取金额 token 再解析（token 仍是原文子串）；direction/txn_date 本地锚定与校验；模型备注经 `clampNote` 钳制（≤16 字）。
+后端复核：直接入账或直接给出修改金额时，`amount_evidence` 必须是原文连续子串且可解析出正分数；整串不可解析时允许在证据片段内提取金额 token 再解析（token 仍是原文子串）。算账改账时，后端解析算式末尾的结果金额，回执同时展示算式和结果，把同一金额以整数分保存在待确认操作中，确认后才应用。direction/txn_date 本地锚定与校验；模型备注经 `clampNote` 钳制（≤16 字）。
 
 ### 6.2 模型响应契约（`response_format=json_object`，提示词每请求自包含）
 
@@ -291,9 +291,9 @@ QQ WS 收到 C2C_MESSAGE_CREATE
 }
 ```
 
-条目级新增：`"computed": true` + `"math_note": "3瓶×2.5元=7.5元"` 表示金额是算出来的（原文只给了单价/数量）——后端不入账，转 pending_ops 让用户确认算式后入账。
+记账条目和 `edit` 都支持 `"computed": true` + `"math_note": "3瓶×2.5元=7.5元"`。后端创建待确认操作，让用户核对算式后再入账或改账。算账改账的 `math_note` 必须以等号和可解析的正金额结尾；提供的 `amount_evidence` 必须来自原文，可以是单价或数量。算式无有效结果或证据与原文不符时转 `clarify`。
 
-后端校验（任一不过 → 整批 pending，含已明确条目）：`amount_evidence` 必须是原文连续子串且可被 L2 解析器解析出正分数；direction/txn_date/分类本地锚定与校验；`plan`/`refund_or_transfer`/`out_of_scope` 不入账并按上游示例回复；字段类型/枚举不合法视为无效响应走重试；围栏剥离兜底（§1.2）。
+直接入账时，任一条目的金额证据校验失败则整批转 `clarify`。direction/txn_date/分类本地锚定与校验；`out_of_scope` 仅发文字回执；字段类型/枚举不合法视为无效响应走重试；围栏剥离兜底（§1.2）。
 
 ### 6.3 测试用例集（表驱动，进 CI）
 

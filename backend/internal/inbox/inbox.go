@@ -463,7 +463,13 @@ func (s *Store) executeOp(op parsing.PendingOp) (string, error) {
 		if e == nil {
 			return "", fmt.Errorf("修改内容为空")
 		}
-		if e.AmountEvidence != "" {
+		switch {
+		case op.EditAmountCents > 0:
+			in.AmountCents = op.EditAmountCents
+		case e.Computed:
+			return "", fmt.Errorf("算账修改缺少确认金额，请重新发起修改")
+		case e.AmountEvidence != "":
+			// 兼容升级前已保存的普通改账操作。
 			c, err := ledger.ParseInputCents(e.AmountEvidence)
 			if err != nil {
 				return "", fmt.Errorf("金额 %q 无法解析", e.AmountEvidence)

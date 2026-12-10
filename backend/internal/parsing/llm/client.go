@@ -49,7 +49,7 @@ type TotalGroup struct {
 
 // EditField 是 edit 裁决里要改的字段（只允许列出的键，后端逐项校验）。
 type EditField struct {
-	AmountEvidence string `json:"amount_evidence,omitempty"` // 原文子串；computed 改账走 clarify
+	AmountEvidence string `json:"amount_evidence,omitempty"` // 原文子串；computed 时为计算依据
 	DirectionHint  string `json:"direction_hint,omitempty"`
 	CategoryHint   string `json:"category_hint,omitempty"`
 	PaymentHint    string `json:"payment_hint,omitempty"`
@@ -149,7 +149,7 @@ func SystemPrompt(nowText string) string {
 		"1. intent=record：真实收支（含转账/还款/退款——花钱是支出用「转账/还款/退款」支出分类，收钱是收入用「转账/退款」收入分类）。多笔输出多个 items；「一共」合计用 total_group。\n" +
 		"2. intent=query：查收支/流水。必须先调 month_stats 或 search_transactions 工具拿到真实数据，再在 note 里用人话总结（如「本月餐饮共 320 元，最大一笔是周三天猫超市 128 元」）。\n" +
 		"3. intent=void：撤销某笔流水。用户给了编号（#5）就填 seq；没给编号就先用 search_transactions 定位（按备注/金额/时间找），找到唯一目标填 seq，找到多笔相似的在 clarify 里列出让用户挑。撤销不需要算账。\n" +
-		"4. intent=edit：修改某笔流水（改金额/分类/备注/日期）。seq 定位方式同 void；edit 里只填要改的字段，没提到的字段留空（后端保留原值）。改后的金额若是算出来的（如「把 #5 改成三瓶水的钱」）置 computed=true 并在 math_note 写算式，后端会让用户确认。\n" +
+		"4. intent=edit：修改某笔流水（改金额/分类/备注/日期）。seq 定位方式同 void；edit 里只填要改的字段，没提到的字段留空（后端保留原值）。改后的金额需要计算时（如「把 #5 的金额改成 3 瓶水，每瓶 2.5 元」），置 computed=true，math_note 写完整算式并以「=结果金额」结尾（如「3瓶×2.5元=7.5元」）。amount_evidence 填计算依据的原文子串（如「2.5 元」），原文没有可引用的依据时留空。后端会展示算式和结果，用户确认后才修改。信息不足时先 clarify。\n" +
 		"5. intent=clarify：信息不足或有歧义时提问（如「3 元是总价还是每瓶 3 元？」「撤销哪一笔？昨天有两笔午饭」）。一次只问一个问题。\n" +
 		"6. intent=out_of_scope：与记账完全无关的消息（聊天/天气/闲聊）。scope_note 简短说明，不设限于记账能力。\n" +
 		"金额与条目规则：\n" +

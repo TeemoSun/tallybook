@@ -101,4 +101,11 @@ func TestRealModelRegression(t *testing.T) {
 			t.Errorf("%q: cents=%d", c.in, e.AmountCents)
 		}
 	}
+
+	d, err := p.ParseMessage(context.Background(), "把 #1 的金额改成 3 瓶水的总价，每瓶 2.5 元", time.Now())
+	if err != nil || d.Kind != "edit" || d.PendingOp == nil || d.PendingOp.Edit == nil ||
+		!d.PendingOp.Edit.Computed || d.PendingOp.Edit.MathNote == "" || d.PendingOp.EditAmountCents != 750 {
+		t.Errorf("算账改账: kind=%s pending_op=%+v clarify=%q err=%v, want computed edit for 750 cents",
+			d.Kind, d.PendingOp, d.Clarify, err)
+	}
 }

@@ -3,6 +3,9 @@ package inbox
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -10,6 +13,7 @@ import (
 	"github.com/TeemoSun/tallybook/backend/internal/db"
 	"github.com/TeemoSun/tallybook/backend/internal/ledger"
 	"github.com/TeemoSun/tallybook/backend/internal/parsing"
+	"github.com/TeemoSun/tallybook/backend/internal/parsing/llm"
 	"github.com/TeemoSun/tallybook/backend/internal/settings"
 )
 
@@ -234,6 +238,47 @@ func TestComputedRecordNeedsConfirm(t *testing.T) {
 	if cents != 750 || seq < 1 {
 		t.Fatalf("seq=%d cents=%d", seq, cents)
 	}
+}
+
+func TestComputedEditNeedsConfirm(t *testing.T) {
+	h := newHarness(t)
+	h.ingestAndWait(t, "买水 10 元")
+	h.drainReplies()
+	edit := llm.Result{Intent: "edit", Seq: 1, Edit: &llm.EditField{
+		Computed: true, AmountEvidence: "2.5 元", MathNote: "3瓶×2.5元=7.5元",
+	}}
+	content, err := json.Marshal(edit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{{"message": map[string]any{"content": string(content)}}},
+		})
+	}))
+	defer server.Close()
+	client := llm.NewClient(llm.Config{BaseURL: server.URL, APIKey: "test", Model: "test", Timeout: time.Second})
+	h.store.pipeline.ClientFor = func() *llm.Client { return client }
+
+	assertAmount := func(want int64) {
+		t.Helper()
+		tx, err := h.ledger.GetTxBySeq(1)
+		if err != nil || tx.AmountCents != want {
+			t.Fatalf("transaction=%+v err=%v, want %d cents", tx, err, want)
+		}
+	}
+	const message = "把 #1 的金额改成 3 瓶水，每瓶 2.5 元"
+	h.ingestAndWait(t, message)
+	h.drainReplies()
+	if len(h.replies) != 2 || !strings.Contains(h.replies[1], "金额→7.50 元（3瓶×2.5元=7.5元）") {
+		t.Fatalf("replies = %v", h.replies)
+	}
+	assertAmount(1000)
+	h.ingestAndWait(t, "取消 #O1")
+	assertAmount(1000)
+	h.ingestAndWait(t, message)
+	h.ingestAndWait(t, "确认 #O2")
+	assertAmount(750)
 }
 
 // 回执改微信 Markdown（方案C）后的回归：编号行加粗 + 列表项 + 金额加粗；

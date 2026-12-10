@@ -119,6 +119,7 @@ export interface ParseEntry {
 export interface PendingOp {
   type: string // void | edit | record
   seq?: number
+  edit_amount_cents?: number
   edit?: {
     amount_evidence?: string
     direction_hint?: string

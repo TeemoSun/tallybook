@@ -44,11 +44,12 @@ type Draft struct {
 
 // PendingOp 是一个待用户确认的写操作。
 type PendingOp struct {
-	Type    string         `json:"type"` // void | edit | record
-	Seq     int64          `json:"seq,omitempty"`
-	Edit    *llm.EditField `json:"edit,omitempty"`
-	Entries []Entry        `json:"entries,omitempty"` // computed record 的条目（金额已算好）
-	Summary string         `json:"summary"`           // 预览文本（回执展示）
+	Type            string         `json:"type"` // void | edit | record
+	Seq             int64          `json:"seq,omitempty"`
+	Edit            *llm.EditField `json:"edit,omitempty"`
+	EditAmountCents int64          `json:"edit_amount_cents,omitempty"` // 已复核、展示给用户的新金额
+	Entries         []Entry        `json:"entries,omitempty"`           // computed record 的条目（金额已算好）
+	Summary         string         `json:"summary"`                     // 预览文本（回执展示）
 }
 
 // NowTextFunc 返回当前业务时间文本（'YYYY-MM-DD HH:MM'），供提示词与锚定使用。
@@ -229,18 +230,34 @@ func (p *Pipeline) applyModelResult(res llm.Result, rawText string) (Draft, erro
 		if res.Seq <= 0 || res.Edit == nil {
 			return Draft{Kind: "clarify", Clarify: "请说明要改哪一笔、改成什么。", ReplyText: "请说明要改哪一笔、改成什么。"}, nil
 		}
-		// 修改金额必须可复核：原文证据或算式确认，两者都没有 → 澄清
-		if res.Edit.AmountEvidence != "" {
-			if _, err := evidenceToCents(rawText, res.Edit.AmountEvidence); err != nil {
+		edit := res.Edit
+		var cents int64
+		if edit.Computed {
+			if evidence := strings.TrimSpace(edit.AmountEvidence); evidence != "" && !strings.Contains(rawText, evidence) {
+				return Draft{Kind: "clarify", Clarify: "修改金额与原文对不上，请直接说改成多少。", ReplyText: "修改金额与原文对不上。"}, nil
+			}
+			note := strings.ReplaceAll(edit.MathNote, "＝", "=")
+			equal := strings.LastIndexByte(note, '=')
+			if equal > 0 && strings.TrimSpace(note[:equal]) != "" {
+				cents, _ = ParseAmountCents(note[equal+1:])
+			}
+			if cents <= 0 {
+				msg := "算式里没有可用的结果，请直接说要改成多少。"
+				return Draft{Kind: "clarify", Clarify: msg, ReplyText: msg}, nil
+			}
+		} else if edit.AmountEvidence != "" {
+			var err error
+			cents, err = evidenceToCents(rawText, edit.AmountEvidence)
+			if err != nil {
 				return Draft{Kind: "clarify", Clarify: "修改金额与原文对不上，请直接说改成多少。", ReplyText: "修改金额与原文对不上。"}, nil
 			}
 		}
 		summary := fmt.Sprintf("修改 #%d", res.Seq)
-		if parts := editSummaryFields(res.Edit); parts != "" {
+		if parts := editSummaryFields(edit, cents); parts != "" {
 			summary += "：" + parts
 		}
 		return Draft{Kind: "edit", PendingOp: &PendingOp{
-			Type: "edit", Seq: res.Seq, Edit: res.Edit, Summary: summary,
+			Type: "edit", Seq: res.Seq, Edit: edit, EditAmountCents: cents, Summary: summary,
 		}}, nil
 
 	case "clarify":
@@ -409,10 +426,14 @@ func recordPreviewText(entries []Entry) string {
 }
 
 // editSummaryFields 生成修改预览的字段列表。
-func editSummaryFields(e *llm.EditField) string {
+func editSummaryFields(e *llm.EditField, cents int64) string {
 	var parts []string
-	if e.AmountEvidence != "" {
-		parts = append(parts, "金额→"+e.AmountEvidence)
+	if cents > 0 {
+		amount := "金额→" + ledger.FormatCents(cents) + " 元"
+		if e.Computed {
+			amount += "（" + EscapeMD(e.MathNote) + "）"
+		}
+		parts = append(parts, amount)
 	}
 	if e.CategoryHint != "" {
 		parts = append(parts, "分类→"+e.CategoryHint)
