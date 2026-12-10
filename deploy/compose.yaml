@@ -1,36 +1,35 @@
 # TallyBook 部署编排（通用 Docker 主机）
 #
-# 首次启动：
-#   cp deploy/compose.env.example .env   # 按需修改
-#   docker compose up -d
+# 镜像由 CI 构建并发布到 ghcr，部署主机直接拉取：
+#   docker compose pull && docker compose up -d
+# 运行配置（LLM/微信渠道等）一律在网页设置页填写，本文件不放密钥、不需要 .env。
 #
 # 数据（SQLite + WAL）落在 ./data 卷，请确认该目录在主机快照策略覆盖范围内。
 
 services:
   tallybook:
-    image: ${TALLYBOOK_IMAGE:-ghcr.io/teemosun/tallybook:latest}
+    # 默认拉 CI 发布的镜像；本机验证构建产物时：docker compose up -d --build
+    image: ghcr.io/teemosun/tallybook:latest
     build:
       context: ..
       dockerfile: Dockerfile
       args:
+        # 本机构建可经 shell 环境变量覆盖（如换国内 Go 模块代理），拉镜像部署时忽略
         GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
     container_name: tallybook
     restart: unless-stopped
-    user: "${UID:-1000}:${GID:-1000}"
+    # 与 ./data 属主保持一致；按部署主机实际用户修改（查法：id <用户名>）
+    user: "1000:1000"
     ports:
       # 仅绑定本机回环/内网——认证由反向代理承担，切勿直接暴露公网
-      - "${HOST_BIND:-127.0.0.1}:${HOST_PORT:-18086}:8080"
+      # 反代跑在容器里时，把 127.0.0.1 换成主机内网 IP
+      - "127.0.0.1:18086:8080"
     volumes:
       - ./data:/data
     environment:
       LISTEN_ADDR: ":8080"
       DATA_DIR: /data
-      TZ: ${TZ:-Asia/Shanghai}
-      # 首启种子值（可选；之后一切运行配置以网页设置页为准）
-      LLM_BASE_URL: ${LLM_BASE_URL:-}
-      LLM_API_KEY: ${LLM_API_KEY:-}
-      LLM_MODEL: ${LLM_MODEL:-}
-      LLM_EFFORT: ${LLM_EFFORT:-low}
+      TZ: Asia/Shanghai
     logging:
       driver: json-file
       options:

@@ -26,7 +26,7 @@ backend/     Go 1.27 单二进制（module github.com/TeemoSun/tallybook/backend
     webapi/     管理 API（net/http Go 1.22+ 方法路由）
     web/        go:embed 前端产物（frontend 构建输出到 internal/web/dist）
 frontend/    React 18 + TS strict + Vite，零 UI 库（自绘 iOS 风格控件）
-deploy/      compose.yaml + compose.env.example（镜像由 CI 构建发布）
+deploy/      compose.yaml（镜像由 CI 构建发布；运行配置走网页设置页，不用 .env）
 scripts/     model-probe.py（模型回归探测）
 ```
 
