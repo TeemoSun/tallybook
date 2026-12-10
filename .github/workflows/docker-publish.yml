@@ -104,7 +104,7 @@ jobs:
           [ "$code" != "403" ]
           docker rm -f "$app_root"
 
-          # 显式 UID 1000（部署主机 常见用户态）：全新数据卷首次写
+          # 显式 UID 1000（Linux 主机常见用户态）：全新数据卷首次写
           docker run -d --name "$app_nonroot" --user 1000:1000 --network "$net" -p 127.0.0.1:18087:8080 \
             -v "$tmp_data_1000:/data" \
             tallybook:ci-smoke
