@@ -11,6 +11,7 @@ package parsing
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -24,7 +25,8 @@ import (
 
 const helpReply = "**微信记账用法**\n" +
 	"- 记账可发「昨天打车 22 元」或「收到工资 6500 元」\n" +
-	"- 查账可发「上个月花了多少？」或「查最近 5 笔打车」\n" +
+	"- 查账可发「上个月花了多少？」「今年花了多少」「查最近 5 笔打车」\n" +
+	"- 统计可发「上上周吃饭花了多少」「今年除了转账支出多少」「餐饮和交通一共花了多少」\n" +
 	"- 改账可发「把 #12 的金额改成 35 元」\n" +
 	"- 撤销可发「撤销 #12」\n\n" +
 	"算账入账、改账和撤销会先发预览。核对后回复「确认」或「取消」。有多项待确认时，可以指定操作编号，例如「确认 #O3」。"
@@ -38,8 +40,10 @@ type Draft struct {
 	TotalOf   []string   `json:"total_of,omitempty"` // 合计条目的分项备注
 	// clarify 追问文本
 	Clarify string `json:"clarify,omitempty"`
-	// query 结果
-	Month string `json:"month,omitempty"`
+	// query 结果：period 便于展示；month 兼容保留（口径为月时回填）
+	Period string `json:"period,omitempty"` // month|quarter|year|all|range
+	Value  string `json:"value,omitempty"`  // 期间值
+	Month  string `json:"month,omitempty"`
 	// reply 引用（本地兜底场景：纯金额草稿补充）
 	DraftNo int64  `json:"draft_no,omitempty"`
 	Amount  string `json:"amount,omitempty"`
@@ -146,15 +150,15 @@ func (p *Pipeline) localFallback(text, nt string) (Draft, error) {
 	case "help", "/help", "帮助":
 		return Draft{Kind: "help", ReplyText: helpReply}, nil
 	}
-	// 查询兜底（启发式，模型不可用时才走到这）
-	if month, ok := isQueryMonth(text, nt[:10]); ok {
-		d := Draft{Kind: "query", Month: month}
+	// 查询兜底（启发式，模型不可用时才走到这）：期间/方向口径识别（今年/季度/上周…）
+	if scope, ok := isQueryStats(text, tz.Now()); ok {
+		d := Draft{Kind: "query", Period: scope.Period.Kind, Value: scope.Period.Value, Month: scope.Period.Value}
 		if p.Ledger != nil {
-			stats, err := p.Ledger.MonthStats(month)
+			stats, err := p.Ledger.RangeStats(scope)
 			if err != nil {
 				return Draft{}, err
 			}
-			d.ReplyText = formatStatsReply(stats)
+			d.ReplyText = getStatsReply(stats)
 		}
 		return d, nil
 	}
@@ -209,23 +213,7 @@ func (p *Pipeline) viaModel(ctx context.Context, modelInput, nt, rawText string)
 func (p *Pipeline) applyModelResult(res llm.Result, rawText string) (Draft, error) {
 	switch res.Intent {
 	case "query":
-		month := res.Month
-		if month != "" && (len(month) != 7 || month[4] != '-') {
-			return Draft{Kind: "clarify", Clarify: "月份没认出来，请用「本月/上月/12月」这类说法。", ReplyText: "月份没认出来，请补一句月份。"}, nil
-		}
-		d := Draft{Kind: "query", Month: month}
-		if p.Ledger != nil {
-			stats, err := p.Ledger.MonthStats(month)
-			if err != nil {
-				return Draft{}, err
-			}
-			reply := formatStatsReply(stats)
-			if res.Note != "" {
-				reply += "\n" + res.Note
-			}
-			d.ReplyText = reply
-		}
-		return d, nil
+		return p.queryFromResult(res, rawText)
 
 	case "void":
 		if res.Seq <= 0 {
@@ -290,6 +278,41 @@ func (p *Pipeline) applyModelResult(res llm.Result, rawText string) (Draft, erro
 
 	// intent=record
 	return p.recordFromItems(res, rawText)
+}
+
+// queryFromResult 复核 query 裁决：优先 stats 口径，兼容旧 month 字段；
+// 口径非法/分类名不存在 → clarify（转待确认兜底），绝不静默改口径。
+func (p *Pipeline) queryFromResult(res llm.Result, rawText string) (Draft, error) {
+	if res.Stats == nil {
+		// 旧契约兼容：模型只填 month
+		month := res.Month
+		if month != "" && (len(month) != 7 || month[4] != '-') {
+			return Draft{Kind: "clarify", Clarify: "月份没认出来，请用「本月/上月/12月」这类说法。", ReplyText: "月份没认出来，请补一句月份。"}, nil
+		}
+		res.Stats = &llm.StatsQuery{Period: tz.PeriodMonth, Value: month}
+	}
+	scope, err := statsScopeFromModel(*res.Stats, tz.Now())
+	if err != nil {
+		msg := "这个统计口径我没认出来：" + err.Error() + "。可以用「本月/上月/今年/Q4/上周X到X/只算餐饮」这类说法。"
+		return Draft{Kind: "clarify", Clarify: msg, ReplyText: "统计口径没认出来，请换个说法。"}, nil
+	}
+	d := Draft{Kind: "query", Period: scope.Period.Kind, Value: scope.Period.Value, Month: scope.Period.Value}
+	if p.Ledger != nil {
+		stats, err := p.resolveStatsScope(scope)
+		if err != nil {
+			if errors.Is(err, ledger.ErrValidation) || errors.Is(err, ledger.ErrCategoryBad) {
+				msg := "这个统计口径查不了：" + err.Error()
+				return Draft{Kind: "clarify", Clarify: msg, ReplyText: "统计口径查不了，请换个说法。"}, nil
+			}
+			return Draft{}, err
+		}
+		reply := getStatsReply(stats)
+		if res.Note != "" {
+			reply += "\n" + res.Note
+		}
+		d.ReplyText = reply
+	}
+	return d, nil
 }
 
 // recordFromItems 复核 record 条目：算账（computed）转待确认，原文证据直接入账。
@@ -598,13 +621,6 @@ func recordReplyText(entries []Entry, totalOf []string) string {
 	}
 	b.WriteString("\n撤销可在网页端操作或回复「撤销 #编号」。")
 	return b.String()
-}
-
-// formatStatsReply 生成月度结报（方案D，微信 Markdown 表格渲染）。
-func formatStatsReply(stats *ledger.MonthStats) string {
-	return fmt.Sprintf("**%s 月结**\n\n| 收入 | 支出 | 结余 |\n|---|---|---|\n| %s | %s | %s |\n\n_统计日期 %s_",
-		stats.Month, centsText(stats.IncomeCents), centsText(stats.ExpenseCents), centsText(stats.BalanceCents),
-		tz.TodayString())
 }
 
 func centsText(c int64) string { return ledger.FormatCents(c) }

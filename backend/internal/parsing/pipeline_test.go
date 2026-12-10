@@ -9,8 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TeemoSun/tallybook/backend/internal/db"
 	"github.com/TeemoSun/tallybook/backend/internal/ledger"
 	"github.com/TeemoSun/tallybook/backend/internal/parsing/llm"
+	"github.com/TeemoSun/tallybook/backend/internal/tz"
 )
 
 var anchor = time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
@@ -119,6 +121,127 @@ func TestPipelineModelFailureFallback(t *testing.T) {
 			t.Fatalf("%q: kind=%s err=%v (clarify=%q)", c.in, d.Kind, err, d.Clarify)
 		}
 	}
+}
+
+func TestPipelineStatsOrchestration(t *testing.T) {
+	// 带真账本：验证统计口径复核与回执生成
+	database, err := db.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer database.Close()
+	if err := db.Migrate(database); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	svc := ledger.New(database)
+	mustAdd := func(dir ledger.Direction, cents int64, cat, date string) {
+		t.Helper()
+		var catID *int64
+		if cat != "" {
+			cats, _ := svc.ListCategories(dir, true)
+			for _, c := range cats {
+				if c.Name == cat {
+					id := c.ID
+					catID = &id
+				}
+			}
+		}
+		if _, err := svc.CreateTx(ledger.TxnInput{Direction: dir, AmountCents: cents,
+			CategoryID: catID, TxnDate: date, Source: "manual"}); err != nil {
+			t.Fatalf("create: %v", err)
+		}
+	}
+	mustAdd(ledger.Expense, 1800, "餐饮", "2026-12-01")
+	mustAdd(ledger.Expense, 2200, "交通", "2026-12-03")
+	mustAdd(ledger.Income, 650000, "工资", "2026-12-06")
+
+	stub := func(content string) *Pipeline {
+		return &Pipeline{Ledger: svc, ClientFor: func() *llm.Client { return stubModelServer(t, content) }}
+	}
+
+	t.Run("年度口径", func(t *testing.T) {
+		p := stub(`{"intent":"query","stats":{"period":"year","value":"2026","direction":"","include_categories":[],"exclude_categories":[]},"items":[],"total_group":null,"clarify":null,"scope_note":null,"note":"今年花得不少"}`)
+		d, err := p.ParseMessage(context.Background(), "今年花了多少", anchor)
+		if err != nil || d.Kind != "query" || d.Period != "year" {
+			t.Fatalf("kind=%s period=%s err=%v clarify=%q", d.Kind, d.Period, err, d.Clarify)
+		}
+		for _, want := range []string{"**2026 年度账单**", "6500.00", "40.00"} {
+			if !contains(d.ReplyText, want) {
+				t.Errorf("reply 缺 %q: %q", want, d.ReplyText)
+			}
+		}
+		if !contains(d.ReplyText, "今年花得不少") {
+			t.Errorf("模型 note 未追加: %q", d.ReplyText)
+		}
+	})
+
+	t.Run("自定义区间与方向", func(t *testing.T) {
+		p := stub(`{"intent":"query","stats":{"period":"range","start_date":"2026-12-01","end_date":"2026-12-02","direction":"expense"},"items":[],"total_group":null,"clarify":null,"scope_note":null}`)
+		d, err := p.ParseMessage(context.Background(), "12月1号到2号支出多少", anchor)
+		if err != nil || d.Kind != "query" {
+			t.Fatalf("kind=%s err=%v clarify=%q", d.Kind, err, d.Clarify)
+		}
+		if !contains(d.ReplyText, "2026-12-01 ~ 2026-12-02") || !contains(d.ReplyText, "18.00") {
+			t.Errorf("reply = %q", d.ReplyText)
+		}
+	})
+
+	t.Run("分类包含", func(t *testing.T) {
+		p := stub(`{"intent":"query","stats":{"period":"month","value":"2026-12","include_categories":["餐饮","交通"]},"items":[],"total_group":null,"clarify":null,"scope_note":null}`)
+		d, err := p.ParseMessage(context.Background(), "这个月餐饮和交通一共花了多少", anchor)
+		if err != nil || d.Kind != "query" {
+			t.Fatalf("kind=%s err=%v", d.Kind, err)
+		}
+		if !contains(d.ReplyText, "40.00") || !contains(d.ReplyText, "仅统计 餐饮、交通") {
+			t.Errorf("reply = %q", d.ReplyText)
+		}
+	})
+
+	t.Run("分类剔除", func(t *testing.T) {
+		p := stub(`{"intent":"query","stats":{"period":"month","value":"2026-12","exclude_categories":["交通"]},"items":[],"total_group":null,"clarify":null,"scope_note":null}`)
+		d, err := p.ParseMessage(context.Background(), "这个月除了打车花了多少", anchor)
+		if err != nil || d.Kind != "query" {
+			t.Fatalf("kind=%s err=%v", d.Kind, err)
+		}
+		if !contains(d.ReplyText, "18.00") || !contains(d.ReplyText, "已剔除 交通") {
+			t.Errorf("reply = %q", d.ReplyText)
+		}
+	})
+
+	t.Run("不存在的分类转澄清", func(t *testing.T) {
+		p := stub(`{"intent":"query","stats":{"period":"month","value":"2026-12","include_categories":["宠物"]},"items":[],"total_group":null,"clarify":null,"scope_note":null}`)
+		d, err := p.ParseMessage(context.Background(), "这个月宠物花了多少", anchor)
+		if err != nil || d.Kind != "clarify" || !contains(d.Clarify, "宠物") {
+			t.Fatalf("kind=%s clarify=%q err=%v", d.Kind, d.Clarify, err)
+		}
+	})
+
+	t.Run("坏期间转澄清", func(t *testing.T) {
+		p := stub(`{"intent":"query","stats":{"period":"quarter","value":"2026-Q9"},"items":[],"total_group":null,"clarify":null,"scope_note":null}`)
+		d, err := p.ParseMessage(context.Background(), "2026年Q9花了多少", anchor)
+		if err != nil || d.Kind != "clarify" {
+			t.Fatalf("kind=%s clarify=%q err=%v", d.Kind, d.Clarify, err)
+		}
+	})
+
+	t.Run("坏区间转澄清", func(t *testing.T) {
+		p := stub(`{"intent":"query","stats":{"period":"range","start_date":"2026-12-05","end_date":"2026-12-01"},"items":[],"total_group":null,"clarify":null,"scope_note":null}`)
+		d, err := p.ParseMessage(context.Background(), "12月5号到1号花了多少", anchor)
+		if err != nil || d.Kind != "clarify" {
+			t.Fatalf("kind=%s clarify=%q err=%v", d.Kind, d.Clarify, err)
+		}
+	})
+
+	t.Run("旧month字段兼容", func(t *testing.T) {
+		p := stub(`{"intent":"query","month":"2026-12","items":[],"total_group":null,"clarify":null,"scope_note":null}`)
+		d, err := p.ParseMessage(context.Background(), "12月花了多少", anchor)
+		if err != nil || d.Kind != "query" || d.Month != "2026-12" {
+			t.Fatalf("kind=%s month=%q err=%v", d.Kind, d.Month, err)
+		}
+		if !contains(d.ReplyText, "**2026-12 月结**") {
+			t.Errorf("reply = %q", d.ReplyText)
+		}
+	})
 }
 
 func TestPipelineHelp(t *testing.T) {
@@ -278,14 +401,50 @@ func TestRecordReplyTextMultiEscape(t *testing.T) {
 }
 
 func TestFormatStatsReplyTable(t *testing.T) {
-	got := formatStatsReply(&ledger.MonthStats{
-		Month: "2026-12", IncomeCents: 800000, ExpenseCents: 43550, BalanceCents: 756450,
+	// 月结口径（getStatsReply 的 period=month 形态）
+	database, err := db.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer database.Close()
+	if err := db.Migrate(database); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	svc := ledger.New(database)
+	stats, err := svc.MonthStats("")
+	if err != nil {
+		t.Fatalf("stats: %v", err)
+	}
+	got := getStatsReply(&ledger.RangeStats{
+		Period: periodOfMonth(stats.Month), IncomeCents: 800000, ExpenseCents: 43550,
+		BalanceCents: 756450, IncomeCount: 1, ExpenseCount: 3,
 	})
-	for _, want := range []string{"**2026-12 月结**", "| 收入 | 支出 | 结余 |", "| 8000.00 | 435.50 | 7564.50 |"} {
+	for _, want := range []string{"**2026-12 月结**", "| 收入 | 支出 | 结余 |", "| 8000.00 | 435.50 | 7564.50 |", "共 4 笔"} {
 		if !contains(got, want) {
 			t.Fatalf("缺 %q: %q", want, got)
 		}
 	}
+	// 年度/剔除口径标题
+	got = getStatsReply(&ledger.RangeStats{
+		Period: periodOfYear("2026"), ExpenseCents: 500, ExpenseCount: 1,
+		ScopeNote: "(已剔除 转账)",
+	})
+	for _, want := range []string{"**2026 年度账单**", "已剔除 转账"} {
+		if !contains(got, want) {
+			t.Fatalf("缺 %q: %q", want, got)
+		}
+	}
+}
+
+// periodOfMonth/yearOf 构造测试用 Period。
+func periodOfMonth(m string) tz.Period {
+	p, _ := tz.ValidatePeriod(tz.PeriodMonth, m, tz.Now())
+	return p
+}
+
+func periodOfYear(y string) tz.Period {
+	p, _ := tz.ValidatePeriod(tz.PeriodYear, y, tz.Now())
+	return p
 }
 
 // stubModelServer 起一个 chat/completions 桩，固定返回 content JSON。

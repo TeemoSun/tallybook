@@ -53,6 +53,14 @@ func TestRealModelRegression(t *testing.T) {
 		{"本月花了多少", "query", "", "", ""},
 		{"12月花了多少", "query", "", "", ""},
 		{"上个月支出统计一下", "query", "", "", ""},
+		// 统计口径扩展（2026-12-11 get_stats）：年/季/相对周/分类筛选
+		{"今年花了多少", "query", "", "", ""},
+		{"2025年度账单", "query", "", "", ""},
+		{"第四季度花了多少", "query", "", "", ""},
+		{"上周花了多少", "query", "", "", ""},
+		{"上上周吃饭花了多少", "query", "", "", ""},
+		{"这个月餐饮和交通一共花了多少", "query", "", "", ""},
+		{"今年除了转账支出多少", "query", "", "", ""},
 		{"转给张三 500", "record", "转账", "", ""},   // 新语义：按支出入账
 		{"收到张三还的500", "record", "转账", "", ""}, // 收入+转账
 		{"天猫退款39到账了", "record", "退款", "", ""},  // 收入+退款
@@ -73,6 +81,13 @@ func TestRealModelRegression(t *testing.T) {
 		}
 		if d.Kind != c.kind {
 			t.Errorf("%q: kind=%s want=%s (clarify=%q modelErr=%v)", c.in, d.Kind, c.kind, d.Clarify, d.ModelErr)
+			continue
+		}
+		if c.kind == "query" {
+			// 统计裁决必须产出口径与回执（模型可能只填 stats 或旧 month 字段）
+			if d.Period == "" {
+				t.Errorf("%q: query 无口径（period 空）", c.in)
+			}
 			continue
 		}
 		if c.kind == "void" {

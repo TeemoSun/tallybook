@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/TeemoSun/tallybook/backend/internal/tz"
 )
 
 // Config 是模型客户端配置（来自 settings 表，保存后热重建）。
@@ -59,14 +61,28 @@ type EditField struct {
 	MathNote       string `json:"math_note,omitempty"`
 }
 
+// StatsQuery 是 query 意图里的统计口径（模型按用户原话判断，后端复核执行）。
+// period 与 start_date/end_date 二选一：常规月份/季度/年份用 period，
+// 「上周」「12-01 到 12-05」这类相对/碎片时间用起止日期。
+type StatsQuery struct {
+	Period     string   `json:"period,omitempty"` // month|quarter|year|all|range（空 = month）
+	Value      string   `json:"value,omitempty"`  // 'YYYY-MM' | 'YYYY-Qn' | 'YYYY'；all/range 留空
+	StartDate  string   `json:"start_date,omitempty"` // 'YYYY-MM-DD'，仅 period=range
+	EndDate    string   `json:"end_date,omitempty"`   // 'YYYY-MM-DD'，仅 period=range
+	Direction  string   `json:"direction,omitempty"`  // income|expense，空 = 双向
+	IncludeCats []string `json:"include_categories,omitempty"` // 只统计这些分类（≤5）
+	ExcludeCats []string `json:"exclude_categories,omitempty"` // 剔除这些分类（≤5）；「待分类」= 无分类流水
+}
+
 // Result 是模型最终裁决契约（§6.2）。
 type Result struct {
 	Intent string `json:"intent"` // record | query | void | edit | clarify | help | out_of_scope
 	// record 条目
 	Items      []Item      `json:"items"`
 	TotalGroup *TotalGroup `json:"total_group"`
-	// query 裁决的月份（'YYYY-MM'，空 = 当前月）
-	Month string `json:"month,omitempty"`
+	// query 裁决的统计口径（旧字段 month 兼容保留：month_stats 消息仍可能只填 month）
+	Month string     `json:"month,omitempty"` // 'YYYY-MM'，空 = 当前月
+	Stats *StatsQuery `json:"stats,omitempty"` // 新口径；为空时回退 month 字段
 	// void/edit 的目标编号（模型从「#5」或查询工具结果里确定）
 	Seq int64 `json:"seq,omitempty"`
 	// edit 的修改字段（Model 提供的只读工具里查到什么就填什么）
@@ -83,6 +99,7 @@ type Result struct {
 const (
 	ToolSearchTx   = "search_transactions" // 按月/方向/分类名/关键词查流水
 	ToolMonthStats = "month_stats"         // 月度汇总+分类占比
+	ToolGetStats   = "get_stats"           // 任意期间/分类筛选的收支汇总
 	ToolListCats   = "list_categories"     // 分类清单（含 id，供 edit/record 归类参考）
 )
 
@@ -110,11 +127,34 @@ func ToolSpecs() []map[string]any {
 			"type": "function",
 			"function": map[string]any{
 				"name":        ToolMonthStats,
-				"description": "查询某月收支汇总与分类占比。用户问花了多少/结余/统计时使用。",
+				"description": "查询某月收支汇总与分类占比。用户问某个月花了多少/结余时使用（最常用口径）。",
 				"parameters": map[string]any{
 					"type": "object",
 					"properties": map[string]any{
 						"month": map[string]any{"type": "string", "description": "月份 'YYYY-MM'，空=当前月"},
+					},
+				},
+			},
+		},
+		{
+			"type": "function",
+			"function": map[string]any{
+				"name":        ToolGetStats,
+				"description": "按期间与分类口径统计收支。月/季/年/全部之外，还支持自定义起止日期（如上周、上上周）与分类包含/剔除。统计类问题用它。",
+				"parameters": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"period": map[string]any{
+							"type": "string",
+							"enum": []string{"month", "quarter", "year", "all", "range"},
+							"description": "month=月(value 填 YYYY-MM)；quarter=季(YYYY-Qn)；year=年(YYYY)；all=全部；range=自定义起止日期。空=month",
+						},
+						"value":     map[string]any{"type": "string", "description": "期间值：YYYY-MM / YYYY-Qn / YYYY；all 与 range 留空"},
+						"start_date": map[string]any{"type": "string", "description": "period=range 时必填，起始日期 YYYY-MM-DD（含当日）"},
+						"end_date":   map[string]any{"type": "string", "description": "period=range 时必填，结束日期 YYYY-MM-DD（含当日）"},
+						"direction": map[string]any{"type": "string", "enum": []string{"income", "expense"}, "description": "只统计收入或支出；空=双向都算"},
+						"include_categories": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "只统计这些分类（最多5个，分类名用 list_categories 核对），如 [\"餐饮\",\"交通\"]"},
+						"exclude_categories": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "剔除这些分类（最多5个）；「待分类」表示无分类流水，如 [\"转账\"]"},
 					},
 				},
 			},
@@ -132,6 +172,31 @@ func ToolSpecs() []map[string]any {
 
 var reFence = regexp.MustCompile("(?s)^```[a-zA-Z]*\\s*|\\s*```$")
 
+// systemTimeContext 生成提示词的时间上下文：星期几 + 最近 4 周区间表。
+// 让模型把「上周/上上周」这类相对时间换算成具体日期（period=range）。
+func systemTimeContext(nowText string) string {
+	day, _, ok := strings.Cut(nowText, " ")
+	if !ok {
+		return ""
+	}
+	t, err := time.ParseInLocation("2006-01-02", day, tz.Location)
+	if err != nil {
+		return ""
+	}
+	weekdays := [...]string{"星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"}
+	var b strings.Builder
+	fmt.Fprintf(&b, "，%s", weekdays[t.Weekday()])
+	weeks := tz.RecentWeekRanges(t, 4)
+	labels := []string{"本周", "上周", "上上周", "三周前"}
+	b.WriteString("。最近几周的周一到周日区间：")
+	for i, w := range weeks {
+		if i < len(labels) {
+			fmt.Fprintf(&b, "%s=%s~%s；", labels[i], w[0], w[1])
+		}
+	}
+	return b.String()
+}
+
 // SystemPrompt 构建每请求自包含的系统提示词（无状态接口不共享上下文）。
 func SystemPrompt(nowText string) string {
 	return "你是记账助手。先判断用户消息要做什么，必要时用提供的只读工具查账本（查询类消息必须先查再答），最后输出最终裁决 JSON：只输出 JSON 本身，禁止 markdown 围栏或解释。\n" +
@@ -139,7 +204,8 @@ func SystemPrompt(nowText string) string {
 		`{"intent":"record|query|void|edit|clarify|help|out_of_scope",` +
 		`"items":[{"amount_evidence":"原文金额子串","direction_hint":"expense|income","category_hint":"标准分类名","payment_hint":"支付宝|微信|现金等或空","time_expression":"时间原词或空","note":"事项简称","computed":false,"math_note":""}],` +
 		`"total_group":{"evidence":"合计原词","item_notes":["分项名"]}或null,` +
-		`"month":"查询月份 'YYYY-MM'，仅 query 时填，空=当前月",` +
+		`"stats":{"period":"month|quarter|year|all|range","value":"YYYY-MM 或 YYYY-Qn 或 YYYY","start_date":"","end_date":"","direction":"expense|income或空","include_categories":[],"exclude_categories":[]}或null,` +
+		`"month":"纯月查询可填 'YYYY-MM'（填 stats 更好），空=当前月",` +
 		`"seq":0,` +
 		`"edit":{"amount_evidence":"","direction_hint":"","category_hint":"","payment_hint":"","note":"","time_expression":"","computed":false,"math_note":""}或null,` +
 		`"clarify":"歧义时要问的问题，无歧义为null",` +
@@ -147,7 +213,12 @@ func SystemPrompt(nowText string) string {
 		`"note":"给用户的补充说明或null"}` + "\n" +
 		"意图判定规则：\n" +
 		"1. intent=record：真实收支（含转账/还款/退款——花钱是支出用「转账/还款/退款」支出分类，收钱是收入用「转账/退款」收入分类）。多笔输出多个 items；「一共」合计用 total_group。\n" +
-		"2. intent=query：查收支/流水。必须先调 month_stats 或 search_transactions 工具拿到真实数据，再在 note 里用人话总结（如「本月餐饮共 320 元，最大一笔是周三天猫超市 128 元」）。\n" +
+		"2. intent=query：查收支/流水/统计。必须先调工具（month_stats / get_stats / search_transactions）拿到真实数据，再在 note 里用人话总结（如「本月餐饮共 320 元，最大一笔是周三天猫超市 128 元」）。统计口径填 stats 字段：\n" +
+		"   - 月/季/年/全部：period=month|quarter|year|all，value 填对应值（「今年花了多少」→ period=year value=今年年份）。\n" +
+		"   - 「上周/上上周/最近7天/11月20号到现在」这类相对或碎片时间：period=range，start_date/end_date 填具体日期（含当日），按下方周区间表换算。\n" +
+		"   - 只看收入或支出：direction 填 income|expense（「今年收入多少」→ direction=income）。\n" +
+		"   - 分类筛选：只统计某几类填 include_categories（如「餐饮和交通一共花了多少」→ [\"餐饮\",\"交通\"]）；剔除某几类填 exclude_categories（如「除转账外花了多少」→ [\"转账\"]）。两者互斥、最多 5 个，分类名拿不准先调 list_categories。\n" +
+		"   - 例：「上个月餐饮花了多少」→ period=month value=上月 + include_categories=[\"餐饮\"]；「上上周吃饭花了多少」→ period=range 起止=上上周一到上上周日 + include_categories=[\"餐饮\"]。\n" +
 		"3. intent=void：撤销某笔流水。用户给了编号（#5）就填 seq；没给编号就先用 search_transactions 定位（按备注/金额/时间找），找到唯一目标填 seq，找到多笔相似的在 clarify 里列出让用户挑。撤销不需要算账。\n" +
 		"4. intent=edit：修改某笔流水（改金额/分类/备注/日期）。seq 定位方式同 void；edit 里只填要改的字段，没提到的字段留空（后端保留原值）。改后的金额需要计算时（如「把 #5 的金额改成 3 瓶水，每瓶 2.5 元」），置 computed=true，math_note 写完整算式并以「=结果金额」结尾（如「3瓶×2.5元=7.5元」）。amount_evidence 填计算依据的原文子串（如「2.5 元」），原文没有可引用的依据时留空。后端会展示算式和结果，用户确认后才修改。信息不足时先 clarify。\n" +
 		"5. intent=clarify：信息不足或有歧义时提问（如「3 元是总价还是每瓶 3 元？」「撤销哪一笔？昨天有两笔午饭」）。一次只问一个问题。\n" +
@@ -157,7 +228,7 @@ func SystemPrompt(nowText string) string {
 		"8. amount_evidence 必须是用户原文的连续子串，不要自己计算或转换金额。例外：金额需要计算时（数量×单价、满减、分摊），amount_evidence 填计算依据的原文子串（如单价「2.5元」），computed=true，math_note 写清算式（如「3瓶×2.5元=7.5元」）——后端会把算式给用户确认后才入账，绝不直接写入。\n" +
 		"9. 金额歧义（如「两瓶水3元」可能是总价也可能单价）→ items 置空数组，clarify 提问。\n" +
 		"10. 缺金额且无法从上下文推断 → clarify 询问金额。\n" +
-		"11. 当前时间：" + nowText + "（Asia/Shanghai）。相对时间（昨天/上周三等）填原词到 time_expression，由系统换算。\n" +
+		"11. 当前时间：" + nowText + systemTimeContext(nowText) + "。相对时间（昨天/上周三等）填原词到 time_expression，由系统换算。\n" +
 		"12. note 是给人看的事项简称：抓住核心物品/商家（如「早饭」「夜宵·七星天」「可乐」），剥掉「我/刚刚/吃了/花了/买了个/你记一下」这类填充词；不要照抄整句，最长 16 个字。\n" +
 		"13. category_hint 只能从这些标准分类里选（拿不准可先调 list_categories）：\n" +
 		"   支出：餐饮、交通、购物、居住、娱乐、医疗、日用、通讯、转账、还款、退款、其他；\n" +

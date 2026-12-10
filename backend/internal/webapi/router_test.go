@@ -127,6 +127,32 @@ func TestTransactionLifecycle(t *testing.T) {
 		t.Fatalf("stats after void: %v", stats)
 	}
 
+	// 新口径：period=month + value 与旧 month 参数等价；period=year/all/range 可用
+	code, stats = doJSON(t, srv, "GET", "/api/stats?period=month&value=2026-12", nil)
+	if code != 200 || stats["period"] == nil {
+		t.Fatalf("stats period=month: code=%d body=%v", code, stats)
+	}
+	code, stats = doJSON(t, srv, "GET", "/api/stats?period=year&value=2026", nil)
+	if code != 200 {
+		t.Fatalf("stats period=year: code=%d body=%v", code, stats)
+	}
+	code, stats = doJSON(t, srv, "GET", "/api/stats?period=all", nil)
+	if code != 200 {
+		t.Fatalf("stats period=all: code=%d body=%v", code, stats)
+	}
+	code, stats = doJSON(t, srv, "GET", "/api/stats?period=range&start_date=2026-12-01&end_date=2026-12-31", nil)
+	if code != 200 {
+		t.Fatalf("stats period=range: code=%d body=%v", code, stats)
+	}
+	code, _ = doJSON(t, srv, "GET", "/api/stats?period=range&start_date=2026-12-31&end_date=2026-12-01", nil)
+	if code != 400 {
+		t.Fatalf("inverted range code = %d, want 400", code)
+	}
+	code, _ = doJSON(t, srv, "GET", "/api/stats?period=quarter&value=2026-Q9", nil)
+	if code != 400 {
+		t.Fatalf("bad quarter code = %d, want 400", code)
+	}
+
 	// CSV 导出
 	req, _ := http.NewRequest("GET", srv.URL+"/api/export.csv?month=2026-12", nil)
 	resp, err := srv.Client().Do(req)

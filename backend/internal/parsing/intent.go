@@ -1,7 +1,6 @@
 package parsing
 
 import (
-	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -12,7 +11,7 @@ import (
 // 编排（2026-12-09 二次修订）：L1 只保留撤销这一条零歧义硬指令——那是命令
 // 而非语义，进模型反而有误判风险。查询与纯金额补充的「说法千差万别」，本地正则
 // 不可靠（如「12月花了多少」带数字会被误判为记账），一律交 L3 模型裁决；
-// 本地启发式（matchReplyIntent/isQueryMonth）只作模型未配置/调用失败时的兜底。
+// 本地启发式（matchReplyIntent/isQueryStats）只作模型未配置/调用失败时的兜底。
 // 旧 D8 绑定码指令已删除：微信 ClawBot 是协议级一对一绑定（只有扫码人本人
 // 能给 Bot 发消息），网页扫码即完成身份建立，聊天内绑定无从发生。
 type IntentKind string
@@ -72,32 +71,6 @@ func matchReplyIntent(text string) (draftNo int64, amount string, ok bool) {
 
 var reQueryMonth = regexp.MustCompile(`(今年|去年)?(\d{1,2})月`)
 
-// isQueryMonth 本地兜底：判断查询消息指向的月份（模型不可用时）。
-// 支持「上月/上个月」「X月」「今年X月」；空串 = 当前月。不是查询返回 ok=false。
-func isQueryMonth(s, nowText string) (month string, ok bool) {
-	if !isQueryText(s) {
-		return "", false
-	}
-	if strings.Contains(s, "上月") || strings.Contains(s, "上个月") {
-		// nowText 是 'YYYY-MM-DD'；回退一月
-		y, _ := strconv.Atoi(nowText[:4])
-		mm, _ := strconv.Atoi(nowText[5:7])
-		mm--
-		if mm == 0 {
-			mm = 12
-			y--
-		}
-		return fmt.Sprintf("%04d-%02d", y, mm), true
-	}
-	if m := reQueryMonth.FindStringSubmatch(s); m != nil && m[1] == "" && m[2] != "" {
-		mm, _ := strconv.Atoi(m[2])
-		if mm >= 1 && mm <= 12 {
-			return fmt.Sprintf("%04d-%02d", currentYear(nowText), mm), true
-		}
-	}
-	return "", true // 是查询但没指明月份 → 当前月
-}
-
 func isQueryText(s string) bool {
 	hasWhat := strings.Contains(s, "多少") || strings.Contains(s, "怎么样") || strings.Contains(s, "汇总") || strings.Contains(s, "统计")
 	hasScope := strings.Contains(s, "花") || strings.Contains(s, "支出") || strings.Contains(s, "收入") || strings.Contains(s, "结余") || strings.Contains(s, "用了") || strings.Contains(s, "消费")
@@ -110,10 +83,7 @@ func isQueryText(s string) bool {
 	cleaned := strings.TrimSpace(s)
 	// 剥掉「12月/1月」这类月份表达后再判断金额形态
 	cleaned = regexp.MustCompile(`(今年|去年)?\d{1,2}月`).ReplaceAllString(cleaned, "")
+	// 剥掉年份/天数表达（「2025年」「近30天」），避免 30 被当金额
+	cleaned = regexp.MustCompile(`20\d{2}年?|(?:近|最近|过去)\s*[1-9]\d{0,2}\s*天`).ReplaceAllString(cleaned, "")
 	return !amountLike.MatchString(cleaned)
-}
-
-func currentYear(nowText string) int {
-	y, _ := strconv.Atoi(nowText[:4])
-	return y
 }

@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TeemoSun/tallybook/backend/internal/ledger"
 	"github.com/TeemoSun/tallybook/backend/internal/tz"
 )
 
@@ -148,7 +149,7 @@ func TestMatchIntent(t *testing.T) {
 	}
 }
 
-// 本地兜底启发式（仅模型不可用时走）：纯金额与查询月份识别保持可用。
+// 本地兜底启发式（仅模型不可用时走）：纯金额与统计口径识别保持可用。
 func TestLocalFallbackHeuristics(t *testing.T) {
 	no, amt, ok := matchReplyIntent("32")
 	if !ok || no != 0 || amt != "32" {
@@ -161,12 +162,37 @@ func TestLocalFallbackHeuristics(t *testing.T) {
 	if _, _, ok := matchReplyIntent("午饭 32"); ok {
 		t.Fatal("带事项的文本不应识别为纯金额回复")
 	}
-	month, ok := isQueryMonth("本月花了多少", "2026-12-06")
-	if !ok || month != "" {
-		t.Fatalf("isQueryMonth(本月) = %q %v", month, ok)
+	// 统计口径兜底（模型不可用时）：期间识别覆盖月/季/年/相对周
+	now := time.Date(2026, 12, 6, 10, 0, 0, 0, tz.Location) // 周日
+	scope, ok := isQueryStats("本月花了多少", now)
+	if !ok || scope.Period.Value != "2026-12" {
+		t.Fatalf("isQueryStats(本月) = %+v %v", scope, ok)
 	}
-	month, ok = isQueryMonth("上个月支出怎么样", "2026-12-06")
-	if !ok || month != "2026-11" {
-		t.Fatalf("isQueryMonth(上个月) = %q %v", month, ok)
+	scope, ok = isQueryStats("上个月支出怎么样", now)
+	if !ok || scope.Period.Value != "2026-11" || scope.Direction != ledger.Expense {
+		t.Fatalf("isQueryStats(上个月支出) = %+v %v", scope, ok)
+	}
+	scope, ok = isQueryStats("今年收入多少", now)
+	if !ok || scope.Period.Kind != tz.PeriodYear || scope.Direction != ledger.Income {
+		t.Fatalf("isQueryStats(今年收入) = %+v %v", scope, ok)
+	}
+	scope, ok = isQueryStats("去年12月花了多少", now)
+	if !ok || scope.Period.Value != "2025-12" {
+		t.Fatalf("isQueryStats(去年12月) = %+v %v", scope, ok)
+	}
+	scope, ok = isQueryStats("上上周花了多少", now)
+	if !ok || scope.Period.Kind != tz.PeriodRange || scope.Period.Start != "2026-11-16" || scope.Period.End != "2026-11-22" {
+		t.Fatalf("isQueryStats(上上周) = %+v %v", scope, ok)
+	}
+	scope, ok = isQueryStats("2026年Q4花了多少", now)
+	if !ok || scope.Period.Value != "2026-Q4" {
+		t.Fatalf("isQueryStats(Q4) = %+v %v", scope, ok)
+	}
+	scope, ok = isQueryStats("最近7天花了多少", now)
+	if !ok || scope.Period.Kind != tz.PeriodRange || scope.Period.Start != "2026-11-30" {
+		t.Fatalf("isQueryStats(近7天) = %+v %v", scope, ok)
+	}
+	if _, ok := isQueryStats("午饭 32", now); ok {
+		t.Fatal("记账文本不应识别为统计查询")
 	}
 }

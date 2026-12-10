@@ -8,6 +8,7 @@ import (
 
 	"github.com/TeemoSun/tallybook/backend/internal/ledger"
 	"github.com/TeemoSun/tallybook/backend/internal/parsing/llm"
+	"github.com/TeemoSun/tallybook/backend/internal/tz"
 )
 
 // toolExecutor 构建模型只读工具执行器（查流水/月结/分类，无写权限）。
@@ -61,6 +62,21 @@ func (p *Pipeline) toolExecutor() llm.ToolExecutor {
 				return "", err
 			}
 			return statsJSON(stats), nil
+
+		case llm.ToolGetStats:
+			var a llm.StatsQuery
+			if err := json.Unmarshal([]byte(argsJSON), &a); err != nil {
+				return "", fmt.Errorf("参数错误")
+			}
+			scope, err := statsScopeFromQuery(a)
+			if err != nil {
+				return "", err
+			}
+			stats, err := p.Ledger.RangeStats(scope)
+			if err != nil {
+				return "", err
+			}
+			return rangeStatsJSON(stats), nil
 
 		case llm.ToolListCats:
 			var out []map[string]any
@@ -118,4 +134,70 @@ func statsJSON(s *ledger.MonthStats) string {
 	}
 	b.WriteString("]}")
 	return b.String()
+}
+
+// statsScopeFromQuery 把模型的统计口径转换为账本查询口径（复核入口）。
+func statsScopeFromQuery(q llm.StatsQuery) (ledger.StatsScope, error) {
+	period, err := tz.ValidatePeriod(q.Period, periodValue(q), tz.Now())
+	if err != nil {
+		return ledger.StatsScope{}, err
+	}
+	scope := ledger.StatsScope{Period: period}
+	if q.Direction == "income" || q.Direction == "expense" {
+		scope.Direction = ledger.Direction(q.Direction)
+	} else if q.Direction != "" {
+		return ledger.StatsScope{}, fmt.Errorf("direction 必须是 income|expense 或空")
+	}
+	for _, c := range q.IncludeCats {
+		if name := strings.TrimSpace(c); name != "" {
+			scope.Include = append(scope.Include, name)
+		}
+	}
+	for _, c := range q.ExcludeCats {
+		if name := strings.TrimSpace(c); name != "" {
+			scope.Exclude = append(scope.Exclude, name)
+		}
+	}
+	return scope, nil
+}
+
+// periodValue 决定 ValidatePeriod 的 value 入参：range 用起止区间，其他用 value。
+func periodValue(q llm.StatsQuery) string {
+	if q.Period == tz.PeriodRange {
+		return q.StartDate + ".." + q.EndDate
+	}
+	return q.Value
+}
+
+// rangeStatsJSON 喂给模型的期间统计摘要（含口径说明与分类占比）。
+func rangeStatsJSON(s *ledger.RangeStats) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, `{"period":%q,"value":%q,"start":%q,"end":%q`,
+		s.Period.Kind, s.Period.Value, s.Period.Start, s.Period.End)
+	if s.ScopeNote != "" {
+		fmt.Fprintf(&b, `,"scope":%q`, s.ScopeNote)
+	}
+	fmt.Fprintf(&b, `,"income":"%s","income_count":%d,"expense":"%s","expense_count":%d,"balance":"%s"`,
+		ledger.FormatCents(s.IncomeCents), s.IncomeCount,
+		ledger.FormatCents(s.ExpenseCents), s.ExpenseCount,
+		ledger.FormatCents(s.BalanceCents))
+	if s.Direction == "" || s.Direction == ledger.Expense {
+		writeBreakdown(&b, "expense_breakdown", s.ExpenseBreakdown)
+	}
+	if s.Direction == "" || s.Direction == ledger.Income {
+		writeBreakdown(&b, "income_breakdown", s.IncomeBreakdown)
+	}
+	b.WriteString("}")
+	return b.String()
+}
+
+func writeBreakdown(b *strings.Builder, key string, items []ledger.Breakdown) {
+	fmt.Fprintf(b, `,%s":[`, key)
+	for i, bd := range items {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		fmt.Fprintf(b, `{"category":%q,"amount":"%s","count":%d}`, bd.CategoryName, ledger.FormatCents(bd.AmountCents), bd.Count)
+	}
+	b.WriteString("]")
 }

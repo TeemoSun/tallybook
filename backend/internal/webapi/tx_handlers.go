@@ -132,8 +132,18 @@ func (d *Deps) handleVoidTx(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "void"})
 }
 
+// handleStats 统计接口：支持 period=month|quarter|year|all|range + value/start_date/end_date，
+// 旧参数 month=YYYY-MM 完全兼容（等价 period=month&value=month）。
 func (d *Deps) handleStats(w http.ResponseWriter, r *http.Request) {
-	stats, err := d.Ledger.MonthStats(r.URL.Query().Get("month"))
+	q := r.URL.Query()
+	period, err := ledger.ParseStatsRequest(
+		q.Get("period"), q.Get("value"), q.Get("start_date"), q.Get("end_date"), q.Get("month"),
+	)
+	if err != nil {
+		writeLedgerErr(w, err)
+		return
+	}
+	stats, err := d.Ledger.RangeStats(ledger.StatsScope{Period: period})
 	if err != nil {
 		writeLedgerErr(w, err)
 		return
