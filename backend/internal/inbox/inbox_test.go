@@ -240,6 +240,20 @@ func TestComputedRecordNeedsConfirm(t *testing.T) {
 	}
 }
 
+func TestHelpOnlyReplies(t *testing.T) {
+	h := newHarness(t)
+	h.ingestAndWait(t, "帮助")
+	h.drainReplies()
+	if len(h.replies) != 1 || !strings.Contains(h.replies[0], "微信记账用法") {
+		t.Fatalf("replies = %v", h.replies)
+	}
+	var total int
+	if err := h.db.QueryRow(`SELECT (SELECT COUNT(*) FROM transactions) +
+		(SELECT COUNT(*) FROM pending_ops) + (SELECT COUNT(*) FROM pending_drafts)`).Scan(&total); err != nil || total != 0 {
+		t.Fatalf("total=%d err=%v, help must only reply", total, err)
+	}
+}
+
 func TestComputedEditNeedsConfirm(t *testing.T) {
 	h := newHarness(t)
 	h.ingestAndWait(t, "买水 10 元")

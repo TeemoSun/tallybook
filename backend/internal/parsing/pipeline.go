@@ -1,8 +1,8 @@
 // Package parsing 实现消息解析编排：
 //
 //	L1 本地硬指令（撤销 #N；确认/取消 待确认操作）
-//	L3 云端模型（带只读查询工具循环，所有消息一律先过模型，裁决即终审）
-//	L2 本地兜底（仅模型未配置/调用失败时：查询/纯金额启发式 + 本地金额日期解析）
+//	L3 云端模型（未命中硬指令时优先走模型，带只读查询工具循环）
+//	L2 本地兜底（仅模型未配置/调用失败时：帮助指令、查询/纯金额启发式 + 本地金额日期解析）
 //
 // 零误写不变：模型金额必须给出原文证据（evidence 子串且本地可解析）；
 // 需要计算的金额（computed）与删/改类写操作（void/edit）一律转待确认（pending_ops），
@@ -22,9 +22,16 @@ import (
 	"github.com/TeemoSun/tallybook/backend/internal/tz"
 )
 
+const helpReply = "**微信记账用法**\n" +
+	"- 记账可发「昨天打车 22 元」或「收到工资 6500 元」\n" +
+	"- 查账可发「上个月花了多少？」或「查最近 5 笔打车」\n" +
+	"- 改账可发「把 #12 的金额改成 35 元」\n" +
+	"- 撤销可发「撤销 #12」\n\n" +
+	"算账入账、改账和撤销会先发预览。核对后回复「确认」或「取消」。有多项待确认时，可以指定操作编号，例如「确认 #O3」。"
+
 // Draft 是管线对一条消息的最终裁决，由调用方（webapi 试金石 / inbox worker）消费。
 type Draft struct {
-	Kind    string  `json:"kind"` // record | query | void | edit | clarify | out_of_scope | confirm_op | cancel_op | reply
+	Kind    string  `json:"kind"` // record | query | void | edit | clarify | help | out_of_scope | confirm_op | cancel_op | reply
 	Entries []Entry `json:"entries,omitempty"`
 	// 写操作待确认（void/edit/computed record）：非空 = 落 pending_ops 等确认
 	PendingOp *PendingOp `json:"pending_op,omitempty"`
@@ -135,6 +142,10 @@ func matchConfirmIntent(text string) (kind string, op *PendingOp) {
 
 // localFallback 是模型不可用时的本地兜底（原 L2 层）。
 func (p *Pipeline) localFallback(text, nt string) (Draft, error) {
+	switch strings.ToLower(strings.TrimSpace(text)) {
+	case "help", "/help", "帮助":
+		return Draft{Kind: "help", ReplyText: helpReply}, nil
+	}
 	// 查询兜底（启发式，模型不可用时才走到这）
 	if month, ok := isQueryMonth(text, nt[:10]); ok {
 		d := Draft{Kind: "query", Month: month}
@@ -265,6 +276,9 @@ func (p *Pipeline) applyModelResult(res llm.Result, rawText string) (Draft, erro
 			return Draft{Kind: "clarify", Clarify: "这条我没把握，能再说清楚一点吗？", ReplyText: "这条我没把握，能再说清楚一点吗？"}, nil
 		}
 		return Draft{Kind: "clarify", Clarify: res.Clarify, ReplyText: res.Clarify}, nil
+
+	case "help":
+		return Draft{Kind: "help", ReplyText: helpReply}, nil
 
 	case "out_of_scope":
 		note := res.ScopeNote

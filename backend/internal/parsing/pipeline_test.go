@@ -121,6 +121,26 @@ func TestPipelineModelFailureFallback(t *testing.T) {
 	}
 }
 
+func TestPipelineHelp(t *testing.T) {
+	client := stubModelServer(t, `{"intent":"help"}`)
+	p := &Pipeline{ClientFor: func() *llm.Client { return client }}
+	draft, err := p.ParseMessage(context.Background(), "你能帮我做什么？", anchor)
+	if err != nil || draft.Kind != "help" || draft.PendingOp != nil || len(draft.Entries) != 0 {
+		t.Fatalf("draft=%+v err=%v", draft, err)
+	}
+	for _, want := range []string{"记账", "查账", "改账", "撤销", "确认", "取消"} {
+		if !strings.Contains(draft.ReplyText, want) {
+			t.Errorf("help reply is missing %q: %s", want, draft.ReplyText)
+		}
+	}
+	for _, command := range []string{"help", "/help", "帮助"} {
+		got, err := (&Pipeline{}).ParseMessage(context.Background(), command, anchor)
+		if err != nil || got.Kind != "help" || got.ReplyText != draft.ReplyText {
+			t.Errorf("%q draft=%+v err=%v", command, got, err)
+		}
+	}
+}
+
 func TestPipelineComputedEdit(t *testing.T) {
 	const message = "把 #5 的金额改成 3 瓶水，每瓶 2.5 元"
 	for _, tc := range []struct {

@@ -135,7 +135,7 @@ export interface PendingOp {
 }
 
 export interface ParseDraft {
-  kind: string // record | query | void | edit | clarify | out_of_scope | confirm_op | cancel_op | reply
+  kind: string // record | query | void | edit | clarify | help | out_of_scope | confirm_op | cancel_op | reply
   entries?: ParseEntry[]
   pending_op?: PendingOp
   total_of?: string[]

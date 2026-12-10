@@ -254,7 +254,7 @@ func (s *Store) handleEvent(ctx context.Context, eventID int64, text, sender, ct
 			return
 		}
 
-	case "query", "clarify", "out_of_scope", "reply":
+	case "query", "clarify", "help", "out_of_scope", "reply":
 		// 非入账裁决：文本回执；clarify 同时保留待确认草稿（澄清闭环 + 网页兜底）
 		if draft.Kind == "clarify" {
 			saveDraft(tx, eventID, text, draft, now)

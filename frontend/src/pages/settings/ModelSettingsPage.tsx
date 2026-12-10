@@ -35,6 +35,7 @@ function ParseResultView({ d }: { d: ParseDraft }) {
     record: '直接记账',
     query: '查询',
     clarify: '需要追问',
+    help: '使用帮助',
     void: '撤销流水',
     edit: '修改流水',
     confirm_op: '确认操作',

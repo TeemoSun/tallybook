@@ -61,7 +61,7 @@ type EditField struct {
 
 // Result 是模型最终裁决契约（§6.2）。
 type Result struct {
-	Intent string `json:"intent"` // record | query | void | edit | clarify | out_of_scope
+	Intent string `json:"intent"` // record | query | void | edit | clarify | help | out_of_scope
 	// record 条目
 	Items      []Item      `json:"items"`
 	TotalGroup *TotalGroup `json:"total_group"`
@@ -136,7 +136,7 @@ var reFence = regexp.MustCompile("(?s)^```[a-zA-Z]*\\s*|\\s*```$")
 func SystemPrompt(nowText string) string {
 	return "你是记账助手。先判断用户消息要做什么，必要时用提供的只读工具查账本（查询类消息必须先查再答），最后输出最终裁决 JSON：只输出 JSON 本身，禁止 markdown 围栏或解释。\n" +
 		"最终裁决结构：\n" +
-		`{"intent":"record|query|void|edit|clarify|out_of_scope",` +
+		`{"intent":"record|query|void|edit|clarify|help|out_of_scope",` +
 		`"items":[{"amount_evidence":"原文金额子串","direction_hint":"expense|income","category_hint":"标准分类名","payment_hint":"支付宝|微信|现金等或空","time_expression":"时间原词或空","note":"事项简称","computed":false,"math_note":""}],` +
 		`"total_group":{"evidence":"合计原词","item_notes":["分项名"]}或null,` +
 		`"month":"查询月份 'YYYY-MM'，仅 query 时填，空=当前月",` +
@@ -152,13 +152,14 @@ func SystemPrompt(nowText string) string {
 		"4. intent=edit：修改某笔流水（改金额/分类/备注/日期）。seq 定位方式同 void；edit 里只填要改的字段，没提到的字段留空（后端保留原值）。改后的金额需要计算时（如「把 #5 的金额改成 3 瓶水，每瓶 2.5 元」），置 computed=true，math_note 写完整算式并以「=结果金额」结尾（如「3瓶×2.5元=7.5元」）。amount_evidence 填计算依据的原文子串（如「2.5 元」），原文没有可引用的依据时留空。后端会展示算式和结果，用户确认后才修改。信息不足时先 clarify。\n" +
 		"5. intent=clarify：信息不足或有歧义时提问（如「3 元是总价还是每瓶 3 元？」「撤销哪一笔？昨天有两笔午饭」）。一次只问一个问题。\n" +
 		"6. intent=out_of_scope：与记账完全无关的消息（聊天/天气/闲聊）。scope_note 简短说明，不设限于记账能力。\n" +
+		"7. intent=help：用户询问你的功能、支持的指令或使用方法（如「你能做什么」「有什么功能」「怎么查账」「帮助」「help」「/help」）。返回 help 即可，后端会提供用法示例，无需调用工具。\n" +
 		"金额与条目规则：\n" +
-		"7. amount_evidence 必须是用户原文的连续子串，不要自己计算或转换金额。例外：金额需要计算时（数量×单价、满减、分摊），amount_evidence 填计算依据的原文子串（如单价「2.5元」），computed=true，math_note 写清算式（如「3瓶×2.5元=7.5元」）——后端会把算式给用户确认后才入账，绝不直接写入。\n" +
-		"8. 金额歧义（如「两瓶水3元」可能是总价也可能单价）→ items 置空数组，clarify 提问。\n" +
-		"9. 缺金额且无法从上下文推断 → clarify 询问金额。\n" +
-		"10. 当前时间：" + nowText + "（Asia/Shanghai）。相对时间（昨天/上周三等）填原词到 time_expression，由系统换算。\n" +
-		"11. note 是给人看的事项简称：抓住核心物品/商家（如「早饭」「夜宵·七星天」「可乐」），剥掉「我/刚刚/吃了/花了/买了个/你记一下」这类填充词；不要照抄整句，最长 16 个字。\n" +
-		"12. category_hint 只能从这些标准分类里选（拿不准可先调 list_categories）：\n" +
+		"8. amount_evidence 必须是用户原文的连续子串，不要自己计算或转换金额。例外：金额需要计算时（数量×单价、满减、分摊），amount_evidence 填计算依据的原文子串（如单价「2.5元」），computed=true，math_note 写清算式（如「3瓶×2.5元=7.5元」）——后端会把算式给用户确认后才入账，绝不直接写入。\n" +
+		"9. 金额歧义（如「两瓶水3元」可能是总价也可能单价）→ items 置空数组，clarify 提问。\n" +
+		"10. 缺金额且无法从上下文推断 → clarify 询问金额。\n" +
+		"11. 当前时间：" + nowText + "（Asia/Shanghai）。相对时间（昨天/上周三等）填原词到 time_expression，由系统换算。\n" +
+		"12. note 是给人看的事项简称：抓住核心物品/商家（如「早饭」「夜宵·七星天」「可乐」），剥掉「我/刚刚/吃了/花了/买了个/你记一下」这类填充词；不要照抄整句，最长 16 个字。\n" +
+		"13. category_hint 只能从这些标准分类里选（拿不准可先调 list_categories）：\n" +
 		"   支出：餐饮、交通、购物、居住、娱乐、医疗、日用、通讯、转账、还款、退款、其他；\n" +
 		"   收入：工资、转账、退款、其他。\n" +
 		"   例：话费→通讯；早饭/夜宵→餐饮；打车→交通；转给张三 500→支出+转账；收到张三转账 500→收入+转账；天猫退款到账 39→收入+退款。"
@@ -389,7 +390,7 @@ func DecodeContent(content string) (Result, error) {
 	}
 	// intent 枚举校验
 	switch res.Intent {
-	case "record", "query", "void", "edit", "clarify", "out_of_scope":
+	case "record", "query", "void", "edit", "clarify", "help", "out_of_scope":
 	default:
 		return Result{}, fmt.Errorf("intent 非法: %q", res.Intent)
 	}

@@ -60,6 +60,9 @@ func TestRealModelRegression(t *testing.T) {
 		{"把 #1 的金额改成35", "edit", "", "", ""},
 		{"买了两瓶水，3元", "clarify", "", "", ""},
 		{"中午吃了饭", "clarify", "", "", ""},
+		{"你能帮我做什么？", "help", "", "", ""},
+		{"怎么查账？", "help", "", "", ""},
+		{"/help", "help", "", "", ""},
 		{"今天天气怎么样", "out_of_scope", "", "", ""},
 	}
 	for _, c := range cases {
@@ -83,6 +86,9 @@ func TestRealModelRegression(t *testing.T) {
 				t.Errorf("%q: pendingOp=%+v want edit", c.in, d.PendingOp)
 			}
 			continue
+		}
+		if c.kind == "help" && d.ReplyText != helpReply {
+			t.Errorf("%q: reply=%q, want help reply", c.in, d.ReplyText)
 		}
 		if c.kind != "record" {
 			continue

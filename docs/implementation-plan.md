@@ -263,8 +263,8 @@ QQ WS 收到 C2C_MESSAGE_CREATE
 | 层 | 职责 | 失败处理 |
 | --- | --- | --- |
 | L1 本地意图（确定性，无模型） | 硬指令：`撤销 #N`（含「删掉/取消 #N」，落待确认）；`确认`/`取消`（应答 pending_ops，本地直判不进模型）。查询、纯金额补充与旧绑定码指令**均不走 L1**（2026-12-09 二次修订；微信 ClawBot 为协议级一对一绑定，旧 D8 绑定码指令已删除） | 不命中 → L3/L2 |
-| L3 云端模型（glm-5.3-flash，`reasoning_effort=low`，可配置） | **所有消息一律先过 L3（2026-12-09 三次修订：工具化编排）**：带只读查询工具循环（`search_transactions`/`month_stats`/`list_categories`，≤4 轮，超限强制出裁决），输出结构化意图 record/query/void/edit/clarify/out_of_scope（**plan/refund_or_transfer/reply 已删**：plan 归 out_of_scope；转账/还款/退款按收支方向+「转账/还款/退款」分类入账；reply 由澄清闭环替代）；query 由模型查工具后组织回答；void/edit 由模型定位 seq，后端一律转待确认（pending_ops）绝不直接执行；算账金额（computed）转待确认给用户过目算式；备注语义质量与分类由模型负责（提示词约束 + `canonicalCategory` 白名单二次收敛，白名单含转账/还款/退款） | 超时/空/坏 JSON 重试 ≤2，仍失败 → 降级 L2 本地兜底 |
-| L2 本地金额与日期（兜底） | 仅在模型未配置或调用失败时执行：查询/纯金额走本地启发式（`isQueryMonth`/`matchReplyIntent`）；中文数字+小数+元角分；`一共` 合并；`两瓶…3元` 总价歧义检测；相对日期（含「刚刚/刚才」=今天）以 `sent_at` 锚定 Asia/Shanghai。转账/还款/退款兜底暂维持「不入账」提示（模型在位时才入账） | 模型失败且本地可解析 → 正常入账；本地也无法解析 → pending_draft |
+| L3 云端模型（glm-5.3-flash，`reasoning_effort=low`，可配置） | 未命中 L1 的消息优先走 L3。模型可调用只读工具 `search_transactions`/`month_stats`/`list_categories`（≤4 轮，超限强制出裁决），输出结构化意图 record/query/void/edit/clarify/help/out_of_scope。query 由模型查工具后组织回答；void/edit 由模型定位 seq，后端转待确认（pending_ops）；算账金额（computed）转待确认并展示算式；help 用于询问功能或用法，由后端直接返回固定帮助文案。模型负责条目备注和分类，后端通过 `canonicalCategory` 白名单收敛（转账/还款/退款按收支方向及对应分类入账）。计划归 out_of_scope，补充信息走 clarify 闭环。 | 超时/空/坏 JSON 重试 ≤2，仍失败 → 降级 L2 本地兜底 |
+| L2 本地金额与日期（兜底） | 仅在模型未配置或调用失败时执行。精确识别 `help`、`/help`、`帮助`，回复同一份用法；查询/纯金额走本地启发式（`isQueryMonth`/`matchReplyIntent`）；中文数字+小数+元角分；`一共` 合并；`两瓶…3元` 总价歧义检测；相对日期（含「刚刚/刚才」=今天）以 `sent_at` 锚定 Asia/Shanghai。转账/还款/退款兜底暂维持「不入账」提示（模型在位时才入账） | 模型失败且本地可解析 → 正常入账；本地也无法解析 → pending_draft |
 
 后端复核：直接入账或直接给出修改金额时，`amount_evidence` 必须是原文连续子串且可解析出正分数；整串不可解析时允许在证据片段内提取金额 token 再解析（token 仍是原文子串）。算账改账时，后端解析算式末尾的结果金额，回执同时展示算式和结果，把同一金额以整数分保存在待确认操作中，确认后才应用。direction/txn_date 本地锚定与校验；模型备注经 `clampNote` 钳制（≤16 字）。
 
@@ -272,7 +272,7 @@ QQ WS 收到 C2C_MESSAGE_CREATE
 
 ```json
 {
-  "intent": "record | query | void | edit | clarify | out_of_scope",
+  "intent": "record | query | void | edit | clarify | help | out_of_scope",
   "items": [{
     "amount_evidence": "28.5",
     "direction_hint": "expense|income|unknown",
@@ -293,7 +293,7 @@ QQ WS 收到 C2C_MESSAGE_CREATE
 
 记账条目和 `edit` 都支持 `"computed": true` + `"math_note": "3瓶×2.5元=7.5元"`。后端创建待确认操作，让用户核对算式后再入账或改账。算账改账的 `math_note` 必须以等号和可解析的正金额结尾；提供的 `amount_evidence` 必须来自原文，可以是单价或数量。算式无有效结果或证据与原文不符时转 `clarify`。
 
-直接入账时，任一条目的金额证据校验失败则整批转 `clarify`。direction/txn_date/分类本地锚定与校验；`out_of_scope` 仅发文字回执；字段类型/枚举不合法视为无效响应走重试；围栏剥离兜底（§1.2）。
+直接入账时，任一条目的金额证据校验失败则整批转 `clarify`。direction/txn_date/分类本地锚定与校验；`help` 和 `out_of_scope` 仅发文字回执；字段类型/枚举不合法视为无效响应走重试；围栏剥离兜底（§1.2）。
 
 ### 6.3 测试用例集（表驱动，进 CI）
 
