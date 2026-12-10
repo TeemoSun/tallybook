@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/TeemoSun/tallybook/backend/internal/ledger"
@@ -78,6 +79,78 @@ func (p *Pipeline) toolExecutor() llm.ToolExecutor {
 			}
 			return rangeStatsJSON(stats), nil
 
+		case llm.ToolTopTx:
+			a, scope, err := p.insightScopeArgs(argsJSON)
+			if err != nil {
+				return "", err
+			}
+			if d := a["direction"].(string); d == "income" || d == "expense" {
+				scope.Direction = ledger.Direction(d)
+			}
+			if c := strings.TrimSpace(a["category"].(string)); c != "" {
+				scope.Include = []string{c}
+			}
+			n := clampInt(a, 1, ledger.TopMaxN, ledger.TopDefaultN)
+			var minCents int64
+			if m, ok := a["min_amount"].(float64); ok && m > 0 {
+				minCents = int64(m * 100)
+			}
+			tops, err := p.Ledger.TopTx(scope, n)
+			if err != nil {
+				return "", err
+			}
+			return topTxJSON(tops, minCents), nil
+
+		case llm.ToolDaily:
+			_, scope, err := p.insightScopeArgs(argsJSON)
+			if err != nil {
+				return "", err
+			}
+			ds, err := p.Ledger.DailyStats(scope)
+			if err != nil {
+				return "", err
+			}
+			return dailyJSON(ds), nil
+
+		case llm.ToolTrend:
+			var a struct {
+				Months int `json:"months"`
+			}
+			_ = json.Unmarshal([]byte(argsJSON), &a)
+			if a.Months <= 0 {
+				a.Months = 3
+			}
+			tr, err := p.Ledger.MonthlyTrend(a.Months, tz.Now())
+			if err != nil {
+				return "", err
+			}
+			return trendJSON(tr), nil
+
+		case llm.ToolNoteStats:
+			a, scope, err := p.insightScopeArgs(argsJSON)
+			if err != nil {
+				return "", err
+			}
+			if d := a["direction"].(string); d == "income" || d == "expense" {
+				scope.Direction = ledger.Direction(d)
+			}
+			ns, err := p.Ledger.NoteStats(scope, clampInt(a, 1, ledger.NoteMaxN, ledger.NoteDefaultN))
+			if err != nil {
+				return "", err
+			}
+			return noteStatsJSON(ns), nil
+
+		case llm.ToolWeekday:
+			_, scope, err := p.insightScopeArgs(argsJSON)
+			if err != nil {
+				return "", err
+			}
+			ws, err := p.Ledger.WeekdayStats(scope)
+			if err != nil {
+				return "", err
+			}
+			return weekdayJSON(ws), nil
+
 		case llm.ToolListCats:
 			var out []map[string]any
 			for _, dir := range []ledger.Direction{ledger.Expense, ledger.Income} {
@@ -94,6 +167,156 @@ func (p *Pipeline) toolExecutor() llm.ToolExecutor {
 		}
 		return "", fmt.Errorf("未知工具 %q", name)
 	}
+}
+
+// insightScopeArgs 解析洞察类工具的公共参数（period 口径 + direction 留给调用方）。
+// 返回原始参数 map（取 limit/min_amount 等散参）与解析好的 StatsScope。
+func (p *Pipeline) insightScopeArgs(argsJSON string) (map[string]any, ledger.StatsScope, error) {
+	var a map[string]any
+	if err := json.Unmarshal([]byte(argsJSON), &a); err != nil {
+		return nil, ledger.StatsScope{}, fmt.Errorf("参数错误")
+	}
+	str := func(k string) string {
+		v, _ := a[k].(string)
+		return v
+	}
+	q := llm.StatsQuery{
+		Period:    str("period"),
+		Value:     str("value"),
+		StartDate: str("start_date"),
+		EndDate:   str("end_date"),
+		Direction: str("direction"),
+	}
+	scope, err := statsScopeFromQuery(q)
+	if err != nil {
+		return nil, ledger.StatsScope{}, err
+	}
+	return a, scope, nil
+}
+
+// clampInt 从参数 map 取整型并钳制到 [min,max]，缺省 def。
+func clampInt(a map[string]any, min, max, def int) int {
+	n := 0
+	switch v := a["limit"].(type) {
+	case float64:
+		n = int(v)
+	case string:
+		var err error
+		n, err = strconv.Atoi(strings.TrimSpace(v))
+		if err != nil {
+			return def
+		}
+	default:
+		return def
+	}
+	if n < min {
+		return min
+	}
+	if n > max {
+		return max
+	}
+	return n
+}
+
+// insightJSON 辅助：把 TxInsight 行压缩成对象。
+func insightRow(b *strings.Builder, t ledger.TxInsight) {
+	fmt.Fprintf(b, `{"seq":%d,"note":%q,"amount":"%s","direction":%q,"category":%q,"date":%q,"weekday":%q}`,
+		t.Seq, t.Note, t.AmountText, string(t.Direction), t.CategoryName, t.TxnDate, t.Weekday)
+}
+
+// topTxJSON 喂给模型的 Top N 结果。
+func topTxJSON(tops []ledger.TxInsight, minCents int64) string {
+	var b strings.Builder
+	b.WriteString("[")
+	for i, t := range tops {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		insightRow(&b, t)
+	}
+	b.WriteString("]")
+	if minCents > 0 {
+		return fmt.Sprintf(`{"min_amount":%q,"rows":%s}`, ledger.FormatCents(minCents), b.String())
+	}
+	return b.String()
+}
+
+// dailyJSON 喂给模型的按日聚合（日均/峰值已算好；明细最多 31 行防超长）。
+func dailyJSON(ds *ledger.DailyStats) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, `{"total":"%s","count":%d,"active_days":%d,"avg_per_day":"%s","avg_per_active_day":"%s"`,
+		ledger.FormatCents(ds.TotalCents), ds.TotalCount, ds.ActiveDays,
+		ledger.FormatCents(ds.AvgPerDay), ledger.FormatCents(ds.AvgPerActive))
+	if ds.PeakDay != "" {
+		fmt.Fprintf(&b, `,"peak":{"date":%q,"amount":"%s"}`, ds.PeakDay, ledger.FormatCents(ds.PeakCents))
+	}
+	b.WriteString(`,"days":[`)
+	for i, d := range ds.Days {
+		if i >= 31 {
+			fmt.Fprintf(&b, `,{"date":"…","note":"其余 %d 天略"} `, len(ds.Days)-31)
+			break
+		}
+		if i > 0 {
+			b.WriteString(",")
+		}
+		fmt.Fprintf(&b, `{"date":%q,"weekday":%q,"expense":"%s","count":%d}`,
+			d.Date, d.Weekday, ledger.FormatCents(d.ExpenseCents), d.ExpenseCount)
+	}
+	b.WriteString("]}")
+	return b.String()
+}
+
+// trendJSON 喂给模型的近 N 月趋势（环比已算好）。
+func trendJSON(tr *ledger.MonthlyTrend) string {
+	var b strings.Builder
+	b.WriteString(`{"months":[`)
+	for i, m := range tr.Months {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		fmt.Fprintf(&b, `{"month":%q,"income":"%s","expense":"%s","count":%d`,
+			m.Month, ledger.FormatCents(m.IncomeCents), ledger.FormatCents(m.ExpenseCents), m.Count)
+		if i > 0 {
+			fmt.Fprintf(&b, `,"delta_expense":%d,"delta_pct":%.1f`, m.ExpenseDeltaCents, m.ExpenseDeltaPct)
+		}
+		b.WriteString("}")
+	}
+	b.WriteString("]")
+	if tr.LastFullMonth != "" {
+		fmt.Fprintf(&b, `,"last_full_month":%q,"last_full_delta":%d,"last_full_delta_pct":%.1f}`,
+			tr.LastFullMonth, tr.LastFullDeltaCts, tr.LastFullDeltaPct)
+	} else {
+		b.WriteString("}")
+	}
+	return b.String()
+}
+
+// noteStatsJSON 喂给模型的事项 Top N。
+func noteStatsJSON(ns []ledger.NoteStat) string {
+	var b strings.Builder
+	b.WriteString("[")
+	for i, n := range ns {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		fmt.Fprintf(&b, `{"note":%q,"amount":"%s","count":%d}`, n.Note, ledger.FormatCents(n.AmountCents), n.Count)
+	}
+	b.WriteString("]")
+	return b.String()
+}
+
+// weekdayJSON 喂给模型的星期分布（占比已算好）。
+func weekdayJSON(ws []ledger.WeekdayStat) string {
+	var b strings.Builder
+	b.WriteString("[")
+	for i, w := range ws {
+		if i > 0 {
+			b.WriteString(",")
+		}
+		fmt.Fprintf(&b, `{"weekday":%q,"amount":"%s","count":%d,"pct":%.1f}`, w.Weekday, ledger.FormatCents(w.AmountCents), w.Count, w.Pct)
+	}
+	b.WriteString("]")
+	return b.String()
 }
 
 // txJSON 是喂给模型的流水摘要（压缩字段，不暴露内部 id 之外的东西）。

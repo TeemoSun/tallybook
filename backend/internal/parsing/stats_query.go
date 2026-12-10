@@ -71,6 +71,113 @@ func periodTitle(period tz.Period) string {
 	}
 }
 
+// replySectionKinds 是自由回复分区的白名单（超出即拒绝整个 reply，回退标准表格）。
+var replySectionKinds = map[string]bool{"table": true, "bullets": true, "paragraph": true}
+
+// replyLimits 防超长（微信消息限制）。
+const (
+	replyMaxSections  = 5
+	replyMaxRows      = 8
+	replyMaxItems     = 8
+	replyMaxTextRunes = 120
+	replyMaxHeadline  = 30
+)
+
+// validateReply 复核模型给的 reply 结构：kind 白名单、字段类型、长度钳制。
+// 非法 → 返回错误（调用方回退标准表格回复，不中断服务）。
+func validateReply(r *llm.Reply) (*llm.Reply, error) {
+	if r == nil {
+		return nil, nil
+	}
+	out := &llm.Reply{
+		Headline: clampRunes(r.Headline, replyMaxHeadline),
+		Followup: clampRunes(r.Followup, replyMaxTextRunes),
+	}
+	for _, s := range r.Sections {
+		if len(out.Sections) >= replyMaxSections {
+			break
+		}
+		if !replySectionKinds[s.Kind] {
+			return nil, fmt.Errorf("reply 分区类型非法: %q", s.Kind)
+		}
+		ns := llm.ReplySection{Kind: s.Kind, Title: clampRunes(s.Title, replyMaxHeadline)}
+		switch s.Kind {
+		case "table":
+			for _, row := range s.Rows {
+				if len(ns.Rows) >= replyMaxRows {
+					break
+				}
+				cells := make([]string, 0, len(row))
+				for _, c := range row {
+					cells = append(cells, clampRunes(c, 24))
+				}
+				ns.Rows = append(ns.Rows, cells)
+			}
+		case "bullets":
+			for _, it := range s.Items {
+				if len(ns.Items) >= replyMaxItems {
+					break
+				}
+				ns.Items = append(ns.Items, clampRunes(it, replyMaxTextRunes))
+			}
+		case "paragraph":
+			ns.Text = clampRunes(s.Text, replyMaxTextRunes)
+		}
+		out.Sections = append(out.Sections, ns)
+	}
+	return out, nil
+}
+
+// clampRunes 按 rune 截断并去首尾空白。
+func clampRunes(s string, n int) string {
+	s = strings.TrimSpace(s)
+	rs := []rune(s)
+	if len(rs) <= n {
+		return s
+	}
+	return string(rs[:n])
+}
+
+// renderReply 把模型 reply 结构渲染成微信 Markdown（转义/格式安全全在后端）。
+// 表格行内单元格经 EscapeMD；首列或含 # 编号的编号不二次转义。
+func renderReply(r *llm.Reply) string {
+	var b strings.Builder
+	if r.Headline != "" {
+		fmt.Fprintf(&b, "**%s**\n\n", EscapeMD(r.Headline))
+	}
+	for _, s := range r.Sections {
+		if s.Title != "" {
+			fmt.Fprintf(&b, "\n**%s**\n", EscapeMD(s.Title))
+		}
+		switch s.Kind {
+		case "table":
+			for i, row := range s.Rows {
+				if len(row) == 0 {
+					continue
+				}
+				cells := make([]string, len(row))
+				for j, c := range row {
+					cells[j] = EscapeMD(c)
+				}
+				fmt.Fprintf(&b, "| %s |\n", strings.Join(cells, " | "))
+				if i == 0 {
+					b.WriteString("|" + strings.Repeat("---|", len(row)) + "\n")
+				}
+			}
+		case "bullets":
+			for _, it := range s.Items {
+				fmt.Fprintf(&b, "- %s\n", EscapeMD(it))
+			}
+		case "paragraph":
+			fmt.Fprintf(&b, "\n%s\n", EscapeMD(s.Text))
+		}
+		b.WriteString("\n")
+	}
+	if r.Followup != "" {
+		fmt.Fprintf(&b, "\n_%s_\n", EscapeMD(r.Followup))
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
 // getStatsReply 生成口径化统计回执（微信 Markdown 表格）。
 // 模型 note 会在编排层追加在本回复之后。
 func getStatsReply(stats *ledger.RangeStats) string {

@@ -282,6 +282,7 @@ func (p *Pipeline) applyModelResult(res llm.Result, rawText string) (Draft, erro
 
 // queryFromResult 复核 query 裁决：优先 stats 口径，兼容旧 month 字段；
 // 口径非法/分类名不存在 → clarify（转待确认兜底），绝不静默改口径。
+// 模型给了合法 reply 结构就用模型组织的回复；非法/缺失回退标准表格。
 func (p *Pipeline) queryFromResult(res llm.Result, rawText string) (Draft, error) {
 	if res.Stats == nil {
 		// 旧契约兼容：模型只填 month
@@ -291,7 +292,7 @@ func (p *Pipeline) queryFromResult(res llm.Result, rawText string) (Draft, error
 		}
 		res.Stats = &llm.StatsQuery{Period: tz.PeriodMonth, Value: month}
 	}
-	scope, err := statsScopeFromModel(*res.Stats, tz.Now())
+	scope, minCents, err := p.statsScopeWithThreshold(*res.Stats, rawText)
 	if err != nil {
 		msg := "这个统计口径我没认出来：" + err.Error() + "。可以用「本月/上月/今年/Q4/上周X到X/只算餐饮」这类说法。"
 		return Draft{Kind: "clarify", Clarify: msg, ReplyText: "统计口径没认出来，请换个说法。"}, nil
@@ -306,13 +307,68 @@ func (p *Pipeline) queryFromResult(res llm.Result, rawText string) (Draft, error
 			}
 			return Draft{}, err
 		}
-		reply := getStatsReply(stats)
-		if res.Note != "" {
-			reply += "\n" + res.Note
-		}
-		d.ReplyText = reply
+		d.ReplyText = p.statsReplyText(stats, *res.Stats, minCents, res)
 	}
 	return d, nil
+}
+
+// statsScopeWithThreshold 复核口径并解析大额阈值：min_amount 必须是用户原话
+// 出现过的数字（零误写延伸——查询参数也不接受模型凭空给的值），否则回退默认阈值。
+func (p *Pipeline) statsScopeWithThreshold(q llm.StatsQuery, rawText string) (ledger.StatsScope, int64, error) {
+	scope, err := statsScopeFromModel(q, tz.Now())
+	if err != nil {
+		return ledger.StatsScope{}, 0, err
+	}
+	minCents := int64(0)
+	if v := strings.TrimSpace(q.MinAmount); v != "" {
+		if strings.Contains(rawText, v) {
+			if cents, err := ParseAmountCents(v); err == nil && cents > 0 {
+				minCents = cents
+			}
+		}
+		// 阈值不在原话或不可解析：丢弃走默认（不是错误——口径仍可用）
+	}
+	return scope, minCents, nil
+}
+
+// statsReplyText 生成 query 回执文本：有合法 reply 用模型结构，否则标准表格；
+// 大额阈值在位时追加「大额」小节；模型 note 追加在最后。
+func (p *Pipeline) statsReplyText(stats *ledger.RangeStats, q llm.StatsQuery, minCents int64, res llm.Result) string {
+	var parts []string
+	if reply, err := validateReply(res.Reply); err == nil && reply != nil && len(reply.Sections) > 0 {
+		parts = append(parts, renderReply(reply))
+	} else {
+		parts = append(parts, getStatsReply(stats))
+	}
+	if minCents > 0 {
+		scope := ledger.StatsScope{
+			Period: stats.Period, Direction: stats.Direction,
+			Include: q.IncludeCats, Exclude: q.ExcludeCats,
+		}
+		if bs, err := p.Ledger.BigTxSummary(scope, minCents); err == nil {
+			if bs.Count > 0 {
+				var b strings.Builder
+				fmt.Fprintf(&b, "\n**≥%s 大额**：%d 笔，合计 %s", bs.MinText, bs.Count, centsText(bs.TotalCents))
+				for i, t := range bs.Top {
+					if i >= 3 {
+						break
+					}
+					note := t.Note
+					if note == "" {
+						note = t.CategoryName
+					}
+					fmt.Fprintf(&b, "\n- #%d %s %s（%s）", t.Seq, EscapeMD(note), t.AmountText, t.TxnDate)
+				}
+				parts = append(parts, b.String())
+			} else {
+				parts = append(parts, fmt.Sprintf("\n该期间没有 ≥%s 的大额支出。", bs.MinText))
+			}
+		}
+	}
+	if res.Note != "" {
+		parts = append(parts, res.Note)
+	}
+	return strings.Join(parts, "\n")
 }
 
 // recordFromItems 复核 record 条目：算账（computed）转待确认，原文证据直接入账。

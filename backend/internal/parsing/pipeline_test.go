@@ -2,6 +2,7 @@ package parsing
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -242,6 +243,92 @@ func TestPipelineStatsOrchestration(t *testing.T) {
 			t.Errorf("reply = %q", d.ReplyText)
 		}
 	})
+}
+
+func TestPipelineReplyStructure(t *testing.T) {
+	// 模型自由 reply：合法结构按 kind 渲染，数字原样引用
+	client := stubModelServer(t, `{"intent":"query","stats":{"period":"month","value":"2026-12"},"reply":{"headline":"12月大额盘点","sections":[{"kind":"table","title":"大额明细","rows":[["事项","金额","日期"],["聚餐","60.00","2026-12-07"]]},{"kind":"bullets","items":["日均 18.3 元","单日峰值 12月7日 60.00 元"]},{"kind":"paragraph","text":"整体可控。"}],"followup":"要看 Top 5 吗？"},"items":[],"total_group":null,"clarify":null,"scope_note":null}`)
+	p2 := &Pipeline{Ledger: ledger.New(mustTestDB(t)), ClientFor: func() *llm.Client { return client }}
+	d, err := p2.ParseMessage(context.Background(), "这个月大额盘点一下", anchor)
+	if err != nil || d.Kind != "query" {
+		t.Fatalf("kind=%s err=%v", d.Kind, err)
+	}
+	for _, want := range []string{
+		"**12月大额盘点**",
+		"| 事项 | 金额 | 日期 |",
+		"|---|---|---|",
+		"- 日均 18.3 元",
+		"整体可控。",
+		"_要看 Top 5 吗？_",
+	} {
+		if !contains(d.ReplyText, want) {
+			t.Errorf("reply 缺 %q: %q", want, d.ReplyText)
+		}
+	}
+	// 标准月结表不应出现（reply 优先）
+	if contains(d.ReplyText, "| 收入 | 支出 | 结余 |") {
+		t.Errorf("reply 在位时不应输出默认月结表: %q", d.ReplyText)
+	}
+}
+
+func TestPipelineReplyInvalidKindFallsBack(t *testing.T) {
+	// 非法 kind → 整个 reply 拒绝，回退标准表格（服务不中断）
+	client := stubModelServer(t, `{"intent":"query","stats":{"period":"month","value":"2026-12"},"reply":{"sections":[{"kind":"chart","items":["x"]}]},"items":[],"total_group":null,"clarify":null,"scope_note":null}`)
+	p2 := &Pipeline{Ledger: ledger.New(mustTestDB(t)), ClientFor: func() *llm.Client { return client }}
+	d, err := p2.ParseMessage(context.Background(), "看看这个月", anchor)
+	if err != nil || d.Kind != "query" {
+		t.Fatalf("kind=%s err=%v", d.Kind, err)
+	}
+	if !contains(d.ReplyText, "| 收入 | 支出 | 结余 |") {
+		t.Fatalf("非法 reply 应回退标准月结表: %q", d.ReplyText)
+	}
+}
+
+func TestPipelineBigAmountThreshold(t *testing.T) {
+	svc := ledger.New(mustTestDB(t))
+	for _, c := range []struct {
+		cents int64
+		date  string
+	}{{6000, "2026-12-07"}, {2200, "2026-12-03"}, {900, "2026-12-04"}} {
+		if _, err := svc.CreateTx(ledger.TxnInput{Direction: ledger.Expense, AmountCents: c.cents,
+			TxnDate: c.date, Source: "manual", Note: "测试"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 「超过20的」→ 阈值 20 元（2000分）：聚餐60+打车22 = 2笔 82元
+	client := stubModelServer(t, `{"intent":"query","stats":{"period":"month","value":"2026-12","min_amount":"20"},"items":[],"total_group":null,"clarify":null,"scope_note":null}`)
+	p2 := &Pipeline{Ledger: svc, ClientFor: func() *llm.Client { return client }}
+	d, err := p2.ParseMessage(context.Background(), "这个月超过20的大额有几笔", anchor)
+	if err != nil || d.Kind != "query" {
+		t.Fatalf("kind=%s err=%v", d.Kind, err)
+	}
+	if !contains(d.ReplyText, "≥20.00 大额**：2 笔，合计 82.00") {
+		t.Fatalf("大额小节缺失: %q", d.ReplyText)
+	}
+	// 模型给的阈值不在原话里 → 丢弃走默认口径表（无大额小节）
+	client2 := stubModelServer(t, `{"intent":"query","stats":{"period":"month","value":"2026-12","min_amount":"500"},"items":[],"total_group":null,"clarify":null,"scope_note":null}`)
+	p4 := &Pipeline{Ledger: svc, ClientFor: func() *llm.Client { return client2 }}
+	d, err = p4.ParseMessage(context.Background(), "这个月大额有几笔", anchor)
+	if err != nil || d.Kind != "query" {
+		t.Fatalf("kind=%s err=%v", d.Kind, err)
+	}
+	if contains(d.ReplyText, "大额**") {
+		t.Fatalf("阈值不在原话应被丢弃: %q", d.ReplyText)
+	}
+}
+
+// mustTestDB 建一个迁移好的临时账本（reply/阈值类测试用）。
+func mustTestDB(t *testing.T) *sql.DB {
+	t.Helper()
+	database, err := db.Open(t.TempDir())
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	t.Cleanup(func() { database.Close() })
+	if err := db.Migrate(database); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	return database
 }
 
 func TestPipelineHelp(t *testing.T) {
@@ -536,12 +623,12 @@ func TestPipelineModelFallbackToLocal(t *testing.T) {
 func TestPipelineCanonicalCategory(t *testing.T) {
 	// 模型自由发挥的分类词收敛到标准分类；完全对不上 → 空（待分类）
 	cases := map[string]string{
-		"餐饮":    "餐饮",
-		"通讯费":   "通讯",
-		"餐饮-夜宵": "餐饮",
-		"交通":    "交通",
+		"餐饮":      "餐饮",
+		"通讯费":     "通讯",
+		"餐饮-夜宵":   "餐饮",
+		"交通":      "交通",
 		" Crypto": "",
-		"宠物":    "",
+		"宠物":      "",
 	}
 	for in, want := range cases {
 		if got := canonicalCategory(in); got != want {

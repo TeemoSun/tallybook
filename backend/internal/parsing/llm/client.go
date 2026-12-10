@@ -72,6 +72,24 @@ type StatsQuery struct {
 	Direction  string   `json:"direction,omitempty"`  // income|expense，空 = 双向
 	IncludeCats []string `json:"include_categories,omitempty"` // 只统计这些分类（≤5）
 	ExcludeCats []string `json:"exclude_categories,omitempty"` // 剔除这些分类（≤5）；「待分类」= 无分类流水
+	MinAmount  string   `json:"min_amount,omitempty"` // 大额阈值（元）；空 = 系统默认
+	WithAvg    bool     `json:"with_avg,omitempty"`   // 附平均每笔金额
+}
+
+// ReplySection 是自由回复的一个分区（kind 白名单：table|bullets|paragraph）。
+type ReplySection struct {
+	Kind    string     `json:"kind"` // table | bullets | paragraph
+	Title   string     `json:"title,omitempty"`
+	Rows    [][]string `json:"rows,omitempty"`    // kind=table：含表头在内的所有行
+	Items   []string   `json:"items,omitempty"`   // kind=bullets
+	Text    string     `json:"text,omitempty"`    // kind=paragraph
+}
+
+// Reply 是模型自由组织的回复结构（自由度在结构内，渲染/转义/钳制在后端）。
+type Reply struct {
+	Headline string         `json:"headline,omitempty"`
+	Sections []ReplySection `json:"sections,omitempty"`
+	Followup string         `json:"followup,omitempty"` // 结尾追问（如「要看 Top 5 吗？」）
 }
 
 // Result 是模型最终裁决契约（§6.2）。
@@ -83,6 +101,8 @@ type Result struct {
 	// query 裁决的统计口径（旧字段 month 兼容保留：month_stats 消息仍可能只填 month）
 	Month string     `json:"month,omitempty"` // 'YYYY-MM'，空 = 当前月
 	Stats *StatsQuery `json:"stats,omitempty"` // 新口径；为空时回退 month 字段
+	// 自由回复结构（query 场景可选；为空时后端按口径生成标准表格 + note）
+	Reply *Reply `json:"reply,omitempty"`
 	// void/edit 的目标编号（模型从「#5」或查询工具结果里确定）
 	Seq int64 `json:"seq,omitempty"`
 	// edit 的修改字段（Model 提供的只读工具里查到什么就填什么）
@@ -97,10 +117,15 @@ type Result struct {
 
 // 工具名（只读查询，直接执行不需确认）。
 const (
-	ToolSearchTx   = "search_transactions" // 按月/方向/分类名/关键词查流水
-	ToolMonthStats = "month_stats"         // 月度汇总+分类占比
-	ToolGetStats   = "get_stats"           // 任意期间/分类筛选的收支汇总
-	ToolListCats   = "list_categories"     // 分类清单（含 id，供 edit/record 归类参考）
+	ToolSearchTx    = "search_transactions" // 按月/方向/分类名/关键词查流水
+	ToolMonthStats  = "month_stats"         // 月度汇总+分类占比
+	ToolGetStats    = "get_stats"           // 任意期间/分类筛选/大额阈值/均值的收支汇总
+	ToolTopTx       = "top_transactions"    // 金额倒序 Top N（含 seq 可撤销）
+	ToolDaily       = "daily_breakdown"     // 按日聚合（日均/峰值日）
+	ToolTrend       = "monthly_trend"       // 近 N 月趋势（环比后端算好）
+	ToolNoteStats   = "note_stats"          // 事项（备注）Top N
+	ToolWeekday     = "weekday_stats"       // 星期分布
+	ToolListCats    = "list_categories"     // 分类清单（含 id，供 edit/record 归类参考）
 )
 
 // ToolSpecs 返回 OpenAI function-calling 格式的只读工具定义。
@@ -155,6 +180,93 @@ func ToolSpecs() []map[string]any {
 						"direction": map[string]any{"type": "string", "enum": []string{"income", "expense"}, "description": "只统计收入或支出；空=双向都算"},
 						"include_categories": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "只统计这些分类（最多5个，分类名用 list_categories 核对），如 [\"餐饮\",\"交通\"]"},
 						"exclude_categories": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "剔除这些分类（最多5个）；「待分类」表示无分类流水，如 [\"转账\"]"},
+						"min_amount": map[string]any{"type": "number", "description": "金额下限（元）。问「大额/大钱」时用：原话有金额按原话，没有就留空（系统用默认阈值并会在结果里说明口径）"},
+						"with_avg":   map[string]any{"type": "boolean", "description": "true 时结果附平均每笔金额"},
+					},
+				},
+			},
+		},
+		{
+			"type": "function",
+			"function": map[string]any{
+				"name":        ToolTopTx,
+				"description": "查期间内金额最大的前 N 笔流水（含编号可撤销）。问「最大的几笔/最大一笔花在哪」时用；默认支出侧。",
+				"parameters": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"period":     map[string]any{"type": "string", "enum": []string{"month", "quarter", "year", "all", "range"}, "description": "同 get_stats；空=month"},
+						"value":      map[string]any{"type": "string", "description": "期间值，同 get_stats"},
+						"start_date": map[string]any{"type": "string", "description": "period=range 起始日期"},
+						"end_date":   map[string]any{"type": "string", "description": "period=range 结束日期"},
+						"direction":  map[string]any{"type": "string", "enum": []string{"income", "expense"}, "description": "空=expense（支出）"},
+						"category":   map[string]any{"type": "string", "description": "限定分类名（如只看餐饮里最大的几笔）"},
+						"min_amount": map[string]any{"type": "number", "description": "只返回 ≥ 此金额（元）的流水"},
+						"limit":      map[string]any{"type": "integer", "description": "条数 1-10，默认 5"},
+					},
+				},
+			},
+		},
+		{
+			"type": "function",
+			"function": map[string]any{
+				"name":        ToolDaily,
+				"description": "按日聚合收支，结果含日均与单日峰值（已算好）。问「日均花了多少/哪天花得最多」时用；默认支出侧。",
+				"parameters": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"period":     map[string]any{"type": "string", "enum": []string{"month", "quarter", "year", "all", "range"}, "description": "同 get_stats；空=month"},
+						"value":      map[string]any{"type": "string", "description": "期间值，同 get_stats"},
+						"start_date": map[string]any{"type": "string", "description": "period=range 起始日期"},
+						"end_date":   map[string]any{"type": "string", "description": "period=range 结束日期"},
+						"direction":  map[string]any{"type": "string", "enum": []string{"income", "expense"}, "description": "空=expense"},
+					},
+				},
+			},
+		},
+		{
+			"type": "function",
+			"function": map[string]any{
+				"name":        ToolTrend,
+				"description": "近 N 月逐月收支对比，每月带与上月环比（已算好）。问「比上个月多花多少/最近几个月趋势」时用。",
+				"parameters": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"months": map[string]any{"type": "integer", "description": "月数 1-12，默认 3"},
+					},
+				},
+			},
+		},
+		{
+			"type": "function",
+			"function": map[string]any{
+				"name":        ToolNoteStats,
+				"description": "按事项（备注）聚合金额与次数取 Top N。问「最常在哪花钱/早饭花了多少次」时用；默认支出侧。",
+				"parameters": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"period":     map[string]any{"type": "string", "enum": []string{"month", "quarter", "year", "all", "range"}, "description": "同 get_stats；空=month"},
+						"value":      map[string]any{"type": "string", "description": "期间值，同 get_stats"},
+						"start_date": map[string]any{"type": "string", "description": "period=range 起始日期"},
+						"end_date":   map[string]any{"type": "string", "description": "period=range 结束日期"},
+						"direction":  map[string]any{"type": "string", "enum": []string{"income", "expense"}, "description": "空=expense"},
+						"limit":      map[string]any{"type": "integer", "description": "条数 1-10，默认 5"},
+					},
+				},
+			},
+		},
+		{
+			"type": "function",
+			"function": map[string]any{
+				"name":        ToolWeekday,
+				"description": "按星期几聚合支出占比（已算好）。问「周几最爱花钱」时用；默认支出侧。",
+				"parameters": map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"period":     map[string]any{"type": "string", "enum": []string{"month", "quarter", "year", "all", "range"}, "description": "同 get_stats；空=month"},
+						"value":      map[string]any{"type": "string", "description": "期间值，同 get_stats"},
+						"start_date": map[string]any{"type": "string", "description": "period=range 起始日期"},
+						"end_date":   map[string]any{"type": "string", "description": "period=range 结束日期"},
+						"direction":  map[string]any{"type": "string", "enum": []string{"income", "expense"}, "description": "空=expense"},
 					},
 				},
 			},
@@ -204,8 +316,9 @@ func SystemPrompt(nowText string) string {
 		`{"intent":"record|query|void|edit|clarify|help|out_of_scope",` +
 		`"items":[{"amount_evidence":"原文金额子串","direction_hint":"expense|income","category_hint":"标准分类名","payment_hint":"支付宝|微信|现金等或空","time_expression":"时间原词或空","note":"事项简称","computed":false,"math_note":""}],` +
 		`"total_group":{"evidence":"合计原词","item_notes":["分项名"]}或null,` +
-		`"stats":{"period":"month|quarter|year|all|range","value":"YYYY-MM 或 YYYY-Qn 或 YYYY","start_date":"","end_date":"","direction":"expense|income或空","include_categories":[],"exclude_categories":[]}或null,` +
+		`"stats":{"period":"month|quarter|year|all|range","value":"YYYY-MM 或 YYYY-Qn 或 YYYY","start_date":"","end_date":"","direction":"expense|income或空","include_categories":[],"exclude_categories":[],"min_amount":"","with_avg":false}或null,` +
 		`"month":"纯月查询可填 'YYYY-MM'（填 stats 更好），空=当前月",` +
+		`"reply":{"headline":"标题","sections":[{"kind":"table|bullets|paragraph","title":"","rows":[["表头","…"]],"items":[],"text":""}],"followup":"结尾追问或空"}或null,` +
 		`"seq":0,` +
 		`"edit":{"amount_evidence":"","direction_hint":"","category_hint":"","payment_hint":"","note":"","time_expression":"","computed":false,"math_note":""}或null,` +
 		`"clarify":"歧义时要问的问题，无歧义为null",` +
@@ -213,11 +326,12 @@ func SystemPrompt(nowText string) string {
 		`"note":"给用户的补充说明或null"}` + "\n" +
 		"意图判定规则：\n" +
 		"1. intent=record：真实收支（含转账/还款/退款——花钱是支出用「转账/还款/退款」支出分类，收钱是收入用「转账/退款」收入分类）。多笔输出多个 items；「一共」合计用 total_group。\n" +
-		"2. intent=query：查收支/流水/统计。必须先调工具（month_stats / get_stats / search_transactions）拿到真实数据，再在 note 里用人话总结（如「本月餐饮共 320 元，最大一笔是周三天猫超市 128 元」）。统计口径填 stats 字段：\n" +
+		"2. intent=query：查收支/流水/统计。必须先调工具拿到真实数据再回答；工具结果里的金额/笔数/占比/环比全部已算好，回答时原样引用，绝不自己算术。统计口径填 stats 字段：\n" +
 		"   - 月/季/年/全部：period=month|quarter|year|all，value 填对应值（「今年花了多少」→ period=year value=今年年份）。\n" +
 		"   - 「上周/上上周/最近7天/11月20号到现在」这类相对或碎片时间：period=range，start_date/end_date 填具体日期（含当日），按下方周区间表换算。\n" +
 		"   - 只看收入或支出：direction 填 income|expense（「今年收入多少」→ direction=income）。\n" +
 		"   - 分类筛选：只统计某几类填 include_categories（如「餐饮和交通一共花了多少」→ [\"餐饮\",\"交通\"]）；剔除某几类填 exclude_categories（如「除转账外花了多少」→ [\"转账\"]）。两者互斥、最多 5 个，分类名拿不准先调 list_categories。\n" +
+		"   - 「花了几笔大钱/大额」：stats 填 min_amount——用户原话有金额就填原话数值（如「超过500的」→ \"500\"），没有就留空（系统用默认阈值并说明口径）。\n" +
 		"   - 例：「上个月餐饮花了多少」→ period=month value=上月 + include_categories=[\"餐饮\"]；「上上周吃饭花了多少」→ period=range 起止=上上周一到上上周日 + include_categories=[\"餐饮\"]。\n" +
 		"3. intent=void：撤销某笔流水。用户给了编号（#5）就填 seq；没给编号就先用 search_transactions 定位（按备注/金额/时间找），找到唯一目标填 seq，找到多笔相似的在 clarify 里列出让用户挑。撤销不需要算账。\n" +
 		"4. intent=edit：修改某笔流水（改金额/分类/备注/日期）。seq 定位方式同 void；edit 里只填要改的字段，没提到的字段留空（后端保留原值）。改后的金额需要计算时（如「把 #5 的金额改成 3 瓶水，每瓶 2.5 元」），置 computed=true，math_note 写完整算式并以「=结果金额」结尾（如「3瓶×2.5元=7.5元」）。amount_evidence 填计算依据的原文子串（如「2.5 元」），原文没有可引用的依据时留空。后端会展示算式和结果，用户确认后才修改。信息不足时先 clarify。\n" +
@@ -233,7 +347,18 @@ func SystemPrompt(nowText string) string {
 		"13. category_hint 只能从这些标准分类里选（拿不准可先调 list_categories）：\n" +
 		"   支出：餐饮、交通、购物、居住、娱乐、医疗、日用、通讯、转账、还款、退款、其他；\n" +
 		"   收入：工资、转账、退款、其他。\n" +
-		"   例：话费→通讯；早饭/夜宵→餐饮；打车→交通；转给张三 500→支出+转账；收到张三转账 500→收入+转账；天猫退款到账 39→收入+退款。"
+		"   例：话费→通讯；早饭/夜宵→餐饮；打车→交通；转给张三 500→支出+转账；收到张三转账 500→收入+转账；天猫退款到账 39→收入+退款。\n" +
+		"统计类回复规范（intent=query 时）：\n" +
+		"14. 简单一问一答（某月花多少/某类合计）→ 不填 reply，后端按口径生成标准表格；你在 note 里写一两句点评。\n" +
+		"15. 多维度问题（大额盘点/月度报告/趋势对比/最多的几笔）→ 填 reply 结构：headline 一句标题；sections 分区，kind 只能是 table（rows 含表头行）/bullets（每条一句）/paragraph（一段话，无编造数字）；结尾可加 followup 一句追问。分区 2-4 个，每区 ≤6 行。\n" +
+		"16. 典型场景配方（推荐组合，可按问法微调）：\n" +
+		"   - 「花了几笔大钱」：get_stats(min_amount) → bullets 报笔数与合计 + table 列出大额明细（编号/事项/金额/日期）。\n" +
+		"   - 「最大的几笔/最大一笔」：top_transactions → table（编号/事项/金额/日期）。\n" +
+		"   - 「月度报告/帮我盘点这个月」：get_stats + daily_breakdown + monthly_trend + note_stats（一轮并行全调）→ table 月结 + bullets 日均峰值与环比 + bullets 事项 top + paragraph 一句总评。\n" +
+		"   - 「比上个月怎么样/最近几个月趋势」：monthly_trend → bullets 逐月 + paragraph 趋势点评。\n" +
+		"   - 「周几爱花钱/最常在哪花钱」：weekday_stats 或 note_stats → bullets。\n" +
+		"17. reply 里的数字只能原样引用工具结果，不得改写格式或做加减；查不到数据就如实说「没有记录」，不编造、不做无依据的归因评论。\n" +
+		"18. 回复长度：微信消息，总行数控制在 25 行内；数据多时优先保留与问题最相关的分区，其余略去。"
 }
 
 // ---------- 工具循环消息体 ----------
