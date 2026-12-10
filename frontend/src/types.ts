@@ -46,6 +46,73 @@ export interface RangeStats {
 // 旧月结契约（MonthStats）已由 RangeStats 覆盖，保留别名方便逐步迁移
 export type MonthStats = RangeStats
 
+// 洞察卡数据（GET /api/insights；均值/大额/趋势等派生值全部后端算好）
+export interface InsightTopTx {
+  seq: number
+  direction: Direction
+  amount_cents: number
+  amount_text: string
+  category_name: string
+  note?: string
+  txn_date: string
+  weekday?: string
+}
+
+export interface InsightBig {
+  min_cents: number
+  min_text: string
+  count: number
+  total_cents: number
+  share_pct: number
+  top?: InsightTopTx[]
+}
+
+export interface InsightTrendPoint {
+  month: string
+  income_cents: number
+  expense_cents: number
+  count: number
+  expense_delta_cents?: number
+  expense_delta_pct?: number
+}
+
+export interface InsightTrend {
+  months: InsightTrendPoint[]
+  last_full_month?: string
+  last_full_delta_cts?: number
+  last_full_delta_pct?: number
+}
+
+export interface InsightNote {
+  note: string
+  amount_cents: number
+  count: number
+}
+
+export interface InsightWeekday {
+  weekday: string
+  amount_cents: number
+  count: number
+  pct: number
+}
+
+export interface Insights {
+  period: { kind: PeriodKind; value?: string; start?: string; end?: string }
+  avg_expense_cents: number
+  avg_income_cents: number
+  big?: InsightBig
+  daily?: {
+    peak_day?: string
+    peak_cents: number
+    avg_per_day_cents: number
+    avg_per_active_cents: number
+    active_days: number
+  }
+  trend?: InsightTrend
+  notes?: InsightNote[]
+  weekdays?: InsightWeekday[]
+}
+
 export interface Category {
   id: number
   direction: Direction

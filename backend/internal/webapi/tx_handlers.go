@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/TeemoSun/tallybook/backend/internal/ledger"
+	"github.com/TeemoSun/tallybook/backend/internal/tz"
 )
 
 func (d *Deps) handleListTx(w http.ResponseWriter, r *http.Request) {
@@ -160,6 +162,67 @@ func (d *Deps) handleExportCSV(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="tallybook.csv"`)
 	_, _ = w.Write(data)
+}
+
+// InsightsResponse 是 /api/insights 的响应：把聊天侧洞察指标打包给网页。
+type InsightsResponse struct {
+	Period    tz.Period            `json:"period"`
+	AvgExpense int64               `json:"avg_expense_cents"` // 平均每笔支出
+	AvgIncome  int64               `json:"avg_income_cents"`  // 平均每笔收入
+	Big        *ledger.BigTxSummary `json:"big,omitempty"`    // 大额摘要（阈值走 settings）
+	Daily      *ledger.DailyStats   `json:"daily,omitempty"`  // 日均与峰值
+	Trend      *ledger.MonthlyTrend `json:"trend,omitempty"`  // 近 3 月趋势
+	Notes      []ledger.NoteStat    `json:"notes,omitempty"`  // 事项 Top5
+	Weekdays   []ledger.WeekdayStat `json:"weekdays,omitempty"`
+}
+
+// handleInsights 洞察聚合：period 参数同 /api/stats；all 口径下趋势/日均自动省略。
+func (d *Deps) handleInsights(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	period, err := ledger.ParseStatsRequest(
+		q.Get("period"), q.Get("value"), q.Get("start_date"), q.Get("end_date"), q.Get("month"),
+	)
+	if err != nil {
+		writeLedgerErr(w, err)
+		return
+	}
+	scope := ledger.StatsScope{Period: period}
+	stats, err := d.Ledger.RangeStats(scope)
+	if err != nil {
+		writeLedgerErr(w, err)
+		return
+	}
+	out := &InsightsResponse{Period: period}
+	if stats.ExpenseCount > 0 {
+		out.AvgExpense = stats.ExpenseCents / stats.ExpenseCount
+	}
+	if stats.IncomeCount > 0 {
+		out.AvgIncome = stats.IncomeCents / stats.IncomeCount
+	}
+	threshold := d.Settings.Int("stats.big_amount_cents", 10000)
+	if out.Big, err = d.Ledger.BigTxSummary(scope, threshold); err != nil {
+		writeLedgerErr(w, err)
+		return
+	}
+	if out.Daily, err = d.Ledger.DailyStats(scope); err != nil {
+		writeLedgerErr(w, err)
+		return
+	}
+	if period.Kind != tz.PeriodAll {
+		if out.Trend, err = d.Ledger.MonthlyTrend(3, time.Now()); err != nil {
+			writeLedgerErr(w, err)
+			return
+		}
+	}
+	if out.Notes, err = d.Ledger.NoteStats(scope, 5); err != nil {
+		writeLedgerErr(w, err)
+		return
+	}
+	if out.Weekdays, err = d.Ledger.WeekdayStats(scope); err != nil {
+		writeLedgerErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // writeLedgerErr 把领域错误映射为 HTTP 状态码。

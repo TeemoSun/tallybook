@@ -458,6 +458,62 @@ a {
   padding: 0 var(--sp-3);
 }
 
+/* 洞察卡：紧凑指标行 */
+.insight-body {
+  padding: var(--panel-pad);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  font-size: 14px;
+  color: var(--on-surface);
+}
+
+.insight-metrics {
+  display: flex;
+  gap: var(--sp-4);
+  flex-wrap: wrap;
+}
+
+.insight-metric {
+  color: var(--on-surface-variant);
+}
+
+.insight-metric b {
+  color: var(--on-surface);
+  font-weight: 600;
+}
+
+.insight-line {
+  color: var(--on-surface-variant);
+}
+
+.insight-line b {
+  color: var(--on-surface);
+  font-weight: 600;
+}
+
+.insight-big {
+  color: var(--on-surface);
+}
+
+.insight-pct {
+  color: var(--on-surface-variant);
+}
+
+.insight-trend {
+  display: flex;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+
+.insight-trend-item {
+  color: var(--on-surface-variant);
+}
+
+.insight-muted {
+  color: var(--outline-variant);
+}
+
 .period-strip-title {
   font-size: 14px;
   font-weight: 500;

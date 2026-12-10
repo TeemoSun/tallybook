@@ -34,6 +34,7 @@ func NewRouter(store *settings.Store, ledgerSvc *ledger.Service) http.Handler {
 	mux.HandleFunc("POST /api/transactions/{id}/void", d.handleVoidTx)
 
 	mux.HandleFunc("GET /api/stats", d.handleStats)
+	mux.HandleFunc("GET /api/insights", d.handleInsights)
 	mux.HandleFunc("GET /api/export.csv", d.handleExportCSV)
 
 	mux.HandleFunc("GET /api/categories", d.handleListCategories)

@@ -153,6 +153,16 @@ func TestTransactionLifecycle(t *testing.T) {
 		t.Fatalf("bad quarter code = %d, want 400", code)
 	}
 
+	// 洞察聚合：均值/大额/趋势/事项/星期一次出齐
+	code, ins := doJSON(t, srv, "GET", "/api/insights?period=month&value=2026-12", nil)
+	if code != 200 || ins["avg_expense_cents"] == nil || ins["big"] == nil || ins["daily"] == nil || ins["trend"] == nil {
+		t.Fatalf("insights: code=%d body=%v", code, ins)
+	}
+	code, _ = doJSON(t, srv, "GET", "/api/insights?period=month&value=2026-99", nil)
+	if code != 400 {
+		t.Fatalf("bad insights period code = %d, want 400", code)
+	}
+
 	// CSV 导出
 	req, _ := http.NewRequest("GET", srv.URL+"/api/export.csv?month=2026-12", nil)
 	resp, err := srv.Client().Do(req)

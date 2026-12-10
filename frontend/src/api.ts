@@ -3,6 +3,7 @@ import type {
   Category,
   Direction,
   FailedEvent,
+  Insights,
   PeriodKind,
   RangeStats,
   Overview,
@@ -81,6 +82,12 @@ export const api = {
   /** 月份口径便捷封装（旧调用点等价 month 参数） */
   monthStats(month: string): Promise<RangeStats> {
     return api.stats('month', { value: month })
+  },
+  /** 洞察聚合：均值/大额/趋势/事项/星期（period 参数同 stats） */
+  insights(period: PeriodKind, opts?: { value?: string }): Promise<Insights> {
+    const q = new URLSearchParams({ period })
+    if (opts?.value) q.set('value', opts.value)
+    return request<Insights>(`/api/insights?${q}`)
   },
   exportCsvUrl(month: string): string {
     return `/api/export.csv?month=${month}`

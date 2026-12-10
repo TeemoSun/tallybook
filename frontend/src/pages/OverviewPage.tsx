@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { fmtCents } from '../lib/money'
 import { monthOf, todayStr } from '../lib/date'
-import type { Breakdown, PeriodKind, RangeStats } from '../types'
+import type { Breakdown, Insights, PeriodKind, RangeStats } from '../types'
 import { BalanceBand, CategoryIcon, EmptyState, ErrorBlock, HeaderDownloadLink, MonthStrip, PageHeader, Seg, SkeletonLine } from '../ui'
 
 function pctText(amount: number, total: number): string {
@@ -195,9 +195,79 @@ function periodTitle(period: OverviewPeriod, value?: string): string {
   }
 }
 
+/* ---------------- 洞察卡：均值/大额/趋势/事项/星期 ---------------- */
+
+function InsightsPanel({ insights, period }: { insights: Insights | null; period: OverviewPeriod }) {
+  return (
+    <section className="panel section-gap" aria-label="洞察">
+      <div className="panel-head">
+        <h2 className="panel-title">洞察</h2>
+      </div>
+      {!insights ? (
+        <div style={{ padding: 'var(--panel-pad)' }} aria-hidden="true">
+          <SkeletonLine w={200} h={16} />
+          <div style={{ height: 10 }} />
+          <SkeletonLine w={160} h={16} />
+        </div>
+      ) : (
+        <div className="insight-body">
+          <div className="insight-metrics">
+            <span className="insight-metric">
+              支出均值 <b className="num">{fmtCents(insights.avg_expense_cents)}</b>
+            </span>
+            <span className="insight-metric">
+              收入均值 <b className="num">{fmtCents(insights.avg_income_cents)}</b>
+            </span>
+          </div>
+          {insights.big && insights.big.count > 0 && (
+            <div className="insight-big">
+              大额（≥{insights.big.min_text}）{insights.big.count} 笔，合计{' '}
+              <b className="num">{fmtCents(insights.big.total_cents)}</b>
+              <span className="insight-pct num">（占 {insights.big.share_pct.toFixed(0)}%）</span>
+            </div>
+          )}
+          {insights.daily && insights.daily.peak_day && (
+            <div className="insight-line">
+              单日峰值 {insights.daily.peak_day} <b className="num">{fmtCents(insights.daily.peak_cents)}</b>；日均{' '}
+              <b className="num">{fmtCents(insights.daily.avg_per_day_cents)}</b>
+            </div>
+          )}
+          {insights.trend && insights.trend.months.length >= 2 && (
+            <div className="insight-trend">
+              {insights.trend.months.map((m) => (
+                <span key={m.month} className="insight-trend-item num">
+                  {m.month.slice(5)}月 {fmtCents(m.expense_cents)}
+                </span>
+              ))}
+            </div>
+          )}
+          {insights.notes && insights.notes.length > 0 && (
+            <div className="insight-line">
+              最常花钱：
+              {insights.notes.slice(0, 3).map((n, i) => (
+                <span key={n.note}>
+                  {i > 0 && '、'}
+                  {n.note}×{n.count}
+                </span>
+              ))}
+            </div>
+          )}
+          {insights.weekdays && insights.weekdays.length > 0 && (
+            <div className="insight-line">
+              {insights.weekdays[0].weekday}花得最多（{insights.weekdays[0].pct.toFixed(0)}%）
+            </div>
+          )}
+          {period === 'all' && <div className="insight-line insight-muted">全部口径不提供趋势对比</div>}
+        </div>
+      )}
+    </section>
+  )
+}
+
 export function OverviewPage({ month, onMonth }: { month: string; onMonth: (m: string) => void }) {
   const [period, setPeriod] = useState<OverviewPeriod>('month')
   const [stats, setStats] = useState<RangeStats | null>(null)
+  const [insights, setInsights] = useState<Insights | null>(null)
   // 请求指纹（口径+月份）：回包校验，慢响应不得覆盖新口径
   const [statsKey, setStatsKey] = useState<string | null>(null)
   const [error, setError] = useState('')
@@ -212,11 +282,11 @@ export function OverviewPage({ month, onMonth }: { month: string; onMonth: (m: s
     let staleReq = false
     setError('')
     setLoading(true)
-    api
-      .stats(period, { value })
-      .then((s) => {
+    Promise.all([api.stats(period, { value }), api.insights(period, { value })])
+      .then(([s, i]) => {
         if (staleReq) return
         setStats(s)
+        setInsights(i)
         setStatsKey(reqKey)
       })
       .catch((e) => {
@@ -272,6 +342,9 @@ export function OverviewPage({ month, onMonth }: { month: string; onMonth: (m: s
           />
         </div>
       )}
+
+      {/* 洞察卡：均值/大额/趋势/事项/星期（与统计同口径联动） */}
+      <InsightsPanel insights={sameReq ? insights : null} period={period} />
 
       {/* 支出 donut + 支出/收入分类明细：桌面等宽并排，手机纵排 */}
       <div className="section-gap">
