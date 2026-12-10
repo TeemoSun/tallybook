@@ -263,8 +263,8 @@ QQ WS 收到 C2C_MESSAGE_CREATE
 | 层 | 职责 | 失败处理 |
 | --- | --- | --- |
 | L1 本地意图（确定性，无模型） | 硬指令：`撤销 #N`（含「删掉/取消 #N」，落待确认）；`确认`/`取消`（应答 pending_ops，本地直判不进模型）。查询、纯金额补充与旧绑定码指令**均不走 L1**（2026-12-09 二次修订；微信 ClawBot 为协议级一对一绑定，旧 D8 绑定码指令已删除） | 不命中 → L3/L2 |
-| L3 云端模型（glm-5.3-flash，`reasoning_effort=low`，可配置） | 未命中 L1 的消息优先走 L3。模型可调用只读工具 `search_transactions`/`month_stats`/`list_categories`（≤4 轮，超限强制出裁决），输出结构化意图 record/query/void/edit/clarify/help/out_of_scope。query 由模型查工具后组织回答；void/edit 由模型定位 seq，后端转待确认（pending_ops）；算账金额（computed）转待确认并展示算式；help 用于询问功能或用法，由后端直接返回固定帮助文案。模型负责条目备注和分类，后端通过 `canonicalCategory` 白名单收敛（转账/还款/退款按收支方向及对应分类入账）。计划归 out_of_scope，补充信息走 clarify 闭环。 | 超时/空/坏 JSON 重试 ≤2，仍失败 → 降级 L2 本地兜底 |
-| L2 本地金额与日期（兜底） | 仅在模型未配置或调用失败时执行。精确识别 `help`、`/help`、`帮助`，回复同一份用法；查询/纯金额走本地启发式（`isQueryMonth`/`matchReplyIntent`）；中文数字+小数+元角分；`一共` 合并；`两瓶…3元` 总价歧义检测；相对日期（含「刚刚/刚才」=今天）以 `sent_at` 锚定 Asia/Shanghai。转账/还款/退款兜底暂维持「不入账」提示（模型在位时才入账） | 模型失败且本地可解析 → 正常入账；本地也无法解析 → pending_draft |
+| L3 云端模型（glm-5.3-flash，`reasoning_effort=low`，可配置） | 未命中 L1 的消息优先走 L3。模型可调用只读工具 `search_transactions`/`month_stats`/`get_stats`/`list_categories`（≤4 轮，超限强制出裁决），输出结构化意图 record/query/void/edit/clarify/help/out_of_scope。query 由模型查工具后组织回答；统计口径填 `stats` 字段（period=month\|quarter\|year\|all\|range + value 或 start_date/end_date + direction + include/exclude_categories，2026-12-11 扩展；旧 `month` 字段兼容保留），后端经 `statsScopeFromModel` 复核（非法期间/不存在分类 → clarify，绝不静默改口径）后调 `ledger.RangeStats`，回执表格由后端按口径生成（年度账单/季度账单/月结/全部汇总/自定义区间）。系统提示词含当前时刻+星期几与最近 4 周周一~周日区间表，模型据此把「上周/上上周」换算成 range 起止日期。void/edit 由模型定位 seq，后端转待确认（pending_ops）；算账金额（computed）转待确认并展示算式；help 用于询问功能或用法，由后端直接返回固定帮助文案。模型负责条目备注和分类，后端通过 `canonicalCategory` 白名单收敛（转账/还款/退款按收支方向及对应分类入账）。计划归 out_of_scope，补充信息走 clarify 闭环。 | 超时/空/坏 JSON 重试 ≤2，仍失败 → 降级 L2 本地兜底 |
+| L2 本地金额与日期（兜底） | 仅在模型未配置或调用失败时执行。精确识别 `help`、`/help`、`帮助`，回复同一份用法；统计查询走本地口径识别（`isQueryStats`：本月/X月/去年12月/今年/去年/季度/本周/上周/上上周/近N天/全部 + 收支方向，2026-12-11 升级）；纯金额走 `matchReplyIntent`；中文数字+小数+元角分；`一共` 合并；`两瓶…3元` 总价歧义检测；相对日期（含「刚刚/刚才」=今天）以 `sent_at` 锚定 Asia/Shanghai。转账/还款/退款兜底暂维持「不入账」提示（模型在位时才入账） | 模型失败且本地可解析 → 正常入账；本地也无法解析 → pending_draft |
 
 后端复核：直接入账或直接给出修改金额时，`amount_evidence` 必须是原文连续子串且可解析出正分数；整串不可解析时允许在证据片段内提取金额 token 再解析（token 仍是原文子串）。算账改账时，后端解析算式末尾的结果金额，回执同时展示算式和结果，把同一金额以整数分保存在待确认操作中，确认后才应用。direction/txn_date 本地锚定与校验；模型备注经 `clampNote` 钳制（≤16 字）。
 
@@ -282,14 +282,25 @@ QQ WS 收到 C2C_MESSAGE_CREATE
     "note": "午饭"
   }],
   "total_group": {"evidence": "一共35", "item_notes": ["午饭","咖啡"]},
+  "stats": {
+    "period": "month|quarter|year|all|range",
+    "value": "2026-11 或 2026-Q4 或 2025",
+    "start_date": "2026-11-30",
+    "end_date": "2026-12-06",
+    "direction": "income|expense 或空",
+    "include_categories": ["餐饮","交通"],
+    "exclude_categories": ["转账"]
+  },
   "clarify": "3 元是总价，还是每瓶 3 元？",
   "scope_note": "out_of_scope 说明",
-  "month": "2026-11",
+  "month": "2026-11（旧字段兼容，优先用 stats）",
   "seq": 5,
   "edit": {"amount_evidence": "35", "note": "", "category_hint": "", "direction_hint": "", "time_expression": "", "computed": false, "math_note": ""},
   "note": "给用户的补充说明"
 }
 ```
+
+`stats` 仅 intent=query 时填写（2026-12-11 扩展）：period 与 start_date/end_date 二选一（常规月/季/年用 period+value；「上周」「12-01 到 12-05」等相对/碎片时间用 range 起止日期）；include/exclude_categories 互斥且各 ≤5 个，「待分类」仅在剔除中有语义。后端复核口径（`tz.ValidatePeriod` + 分类存在性校验）后执行 `ledger.RangeStats`，非法口径与不存在的分类一律 clarify，不静默改口径。旧 `month` 字段仍兼容（回退为月口径）。
 
 记账条目和 `edit` 都支持 `"computed": true` + `"math_note": "3瓶×2.5元=7.5元"`。后端创建待确认操作，让用户核对算式后再入账或改账。算账改账的 `math_note` 必须以等号和可解析的正金额结尾；提供的 `amount_evidence` 必须来自原文，可以是单价或数量。算式无有效结果或证据与原文不符时转 `clarify`。
 
@@ -297,7 +308,7 @@ QQ WS 收到 C2C_MESSAGE_CREATE
 
 ### 6.3 测试用例集（表驱动，进 CI）
 
-上游 §3 全部 11 例 + 边界：0 元、100000 元超上限、`三十四块五毛`、`12月3号打车20`、`上周五吃饭55`、`转给他500`、`还信用卡2000`、空文本、纯 emoji、模型坏 JSON/超时桩（httptest 模拟）。验收：**歧义用例零误写**。探测脚本 `scripts/model-probe.py` 保留作为线上模型回归工具。
+上游 §3 全部 11 例 + 边界：0 元、100000 元超上限、`三十四块五毛`、`12月3号打车20`、`上周五吃饭55`、`转给他500`、`还信用卡2000`、空文本、纯 emoji、模型坏 JSON/超时桩（httptest 模拟）。统计口径回归（2026-12-11 扩展，`TestPipelineStatsOrchestration` + 真模型用例）：年度/季度/上周/上上周/近N天、include/exclude 分类、不存在的分类与坏口径 → clarify、旧 `month` 字段兼容。验收：**歧义用例零误写**。探测脚本 `scripts/model-probe.py` 保留作为线上模型回归工具。
 
 ---
 
@@ -380,7 +391,7 @@ getupdates 长轮询 goroutine
 | POST | `/api/transactions` | 手动新增 |
 | PUT | `/api/transactions/{id}` | 修改 |
 | POST | `/api/transactions/{id}/void` | 撤销（软删） |
-| GET | `/api/stats?month=` | 收入/支出/结余 + 分类占比 |
+| GET | `/api/stats?period=&value=&start_date=&end_date=` | 任意期间收支统计：period=month\|quarter\|year\|all\|range（缺省 month；旧 `month=` 参数兼容等价 period=month&value=month）。响应含 period 口径、收支/结余/笔数、双向分类占比与分类筛选口径说明（`ledger.RangeStats`） |
 | GET | `/api/export.csv?month=` | UTF-8 BOM CSV |
 | GET/POST/PUT | `/api/categories` | 分类维护 |
 | GET | `/api/overview` | 渠道健康、最后收消息、待处理数、最近错误 |
