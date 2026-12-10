@@ -6,7 +6,7 @@
 
 自托管**微信聊天记账系统**：手机微信给个人号 Bot（官方 iLink/ClawBot 通道）发一句自然语言入账，网页管理流水/月度概览/设置。单人单账本、仅 CNY。
 
-- **当前里程碑**：M0–M3 已完成并真机验收（微信发一句话入账回编号）；CI/CD 已完成（push main 自动构建并发布多架构镜像到 ghcr）；M4（Docker 主机部署 + 反向代理 路由）未开始。
+- **当前里程碑**：M0–M3 已完成并真机验收（微信发一句话入账回编号）；CI/CD 已完成（push main 自动构建并发布多架构镜像到 ghcr）；M4（Docker 主机部署与反代配置）未开始。
 - **实施计划**：`docs/implementation-plan.md`（v1.3）是唯一权威规格——事务边界（§5）、微信渠道协议（§7）、安全边界（§13）、解析编排（§6.1，2026-12-09 修订）都在里面，改架构前先读。
 - **历史沿革**：QQ 渠道方案已废弃（v1.3，切微信 iLink），代码里不应再出现 `qq` 相关键/分支。
 
@@ -35,10 +35,10 @@ scripts/     model-probe.py（模型回归探测）
 ## 常用命令
 
 ```bash
-# 后端（Go 在 ~/.local/go，见下）
-cd backend && export PATH="$HOME/.local/go/bin:$PATH"
+# 后端（确保 Go 在 PATH 上）
+cd backend
 go vet ./...            # 提交前必须干净
-go test -p 1 ./...      # 全部测试；-p 1 是本机 低资源 的资源约束
+go test -p 1 ./...      # 全部测试；-p 1 限制测试并行度
 
 # 前端
 cd frontend && pnpm install && pnpm build   # 产物输出到 backend/internal/web/dist
@@ -49,7 +49,7 @@ make build              # 前端构建 + Go 静态编译（CGO_ENABLED=0）
 make migrate-new NAME=x # 新建迁移文件模板
 ```
 
-**本机环境**：Linux 开发环境——测试/构建用低并行度；Go 装在 `~/.local/go`（不要 `apt install golang`）；直连 GitHub 时好时坏，push 失败先重试 2-3 次，再试本机配置的代理 `git -c http.proxy="$GIT_HTTP_PROXY" push`（代理只做单次命令参数，绝不写入仓库/全局配置；内网地址不走代理）。
+**开发环境**：使用 Go 1.27，测试和构建优先采用低并行度。需要代理时，通过单次 Git 命令传入代理地址。
 
 ## 不可破坏的正确性不变量（改动前必读）
 
@@ -58,7 +58,7 @@ make migrate-new NAME=x # 新建迁移文件模板
 3. **零误写**：模型（L3）只提供 `amount_evidence` 原文子串，后端必须复核"是原文子串且本地可解析"才入账（整串不可解析时允许在证据片段内提取金额 token 再解析，token 仍是原文子串）；金额/方向/日期本地锚定，模型调用失败降级 L2 本地解析，本地也无法解析才转待确认（clarify），绝不猜。
 4. **secret 语义**：settings 的 secret 键 GET 打码（`***`+末4位）、PUT 空串=保持不变、`"-"`=显式清除（仅 Clearable 键）。新增配置键一律进 `settings.Specs`，别开旁门。
 5. **金额一律 int64 分**；时间戳 UTC RFC3339 存储、业务日期 `2006-01-02`（Asia/Shanghai）。
-6. **认证边界在反代**：应用自身无登录；webapi 的 CSRF 守卫（`Sec-Fetch-Site`）对所有写方法生效，新增路由自动被覆盖，不要绕过。
+6. **认证边界在反向代理**：应用自身无登录；webapi 的 CSRF 守卫（`Sec-Fetch-Site`）对所有写方法生效，新增路由自动被覆盖，不要绕过。
 
 ## 编码约定
 
@@ -87,5 +87,5 @@ make migrate-new NAME=x # 新建迁移文件模板
 
 - 草稿补全、failed 重放、保留期清理、CSRF、热重建连接器等均已实现；QQ 残留已清。
 - CI/CD：`.github/workflows/docker-publish.yml` 在 push main / 打 tag 时跑 vet+test+前端构建 → amd64 冒烟（含 CSRF 403 断言、UID 1000 数据卷写）→ 发布多架构镜像到 `ghcr.io/teemosun/tallybook`（latest/日期/semver/sha 标签）。镜像构建细节见根 `Dockerfile`（pnpm → CGO=0 静态编译 → distroless nonroot）。
-- 部署：`deploy/compose.yaml`（数据卷 ./data 须在主机快照覆盖范围；端口只绑回环/内网，认证交给 反向代理）。M4 剩余事项=在部署主机上拉镜像起 compose + 反向代理 路由配置。
+- 部署：`deploy/compose.yaml`（数据卷 ./data 须在主机快照覆盖范围；端口只绑回环/内网，认证交给反向代理）。M4 剩余事项=在部署主机上拉镜像起 compose 并配置反向代理。
 - `parsing` 编排：未命中 L1 的消息优先走 L3（带只读查询工具循环）。意图集 record/query/void/edit/clarify/help/out_of_scope（plan 归 out_of_scope；转账/还款/退款按收支+独立分类入账；澄清追问落 `pending_drafts`，下一条消息带草稿上下文重裁决）。help 由后端返回固定用法。**写操作安全模型**：record（原文证据）事务 C 直接入账；算账入账、撤销和改账一律落 `pending_ops` 待确认，用户回「确认/取消」（L1 本地直判）后在事务外执行，claim 守卫防重复，待确认操作按 30 分钟阈值清理。L1 本地直判 `撤销 #N`（也走确认）与 `确认/取消`。本地启发式只在模型不可用时兜底，`help`、`/help`、`帮助` 仍能获取用法。改编排或提示词时同步更新计划 §6.1 与 `realmodel_test.go` 用例集（跑法：`TALLY_BASE_URL/TALLY_API_KEY` 环境变量下 `go test -run TestRealModelRegression`）。
