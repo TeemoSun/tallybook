@@ -6,7 +6,7 @@
 
 自托管**微信聊天记账系统**：手机微信给个人号 Bot（官方 iLink/ClawBot 通道）发一句自然语言入账，网页管理流水/月度概览/设置。单人单账本、仅 CNY。
 
-- **当前里程碑**：M0–M3 已完成并真机验收（微信发一句话入账回编号）；CI/CD 已完成（push main 自动构建并发布多架构镜像到 ghcr）；M4（Docker 主机部署与反代配置）未开始。
+- **当前里程碑**：M0–M3 已完成并真机验收（微信发一句话入账回编号）；CI/CD 已完成（push main 自动构建并发布 `linux/amd64` 镜像到 ghcr）；M4（Docker 主机部署与反代配置）未开始。
 - **实施计划**：`docs/implementation-plan.md`（v1.3）是唯一权威规格——事务边界（§5）、微信渠道协议（§7）、安全边界（§13）、解析编排（§6.1，2026-12-09 修订）都在里面，改架构前先读。
 - **历史沿革**：QQ 渠道方案已废弃（v1.3，切微信 iLink），代码里不应再出现 `qq` 相关键/分支。
 
@@ -86,6 +86,6 @@ make migrate-new NAME=x # 新建迁移文件模板
 ## 已知边界（不要在 issue/注释里重复"发现"）
 
 - 草稿补全、failed 重放、保留期清理、CSRF、热重建连接器等均已实现；QQ 残留已清。
-- CI/CD：`.github/workflows/docker-publish.yml` 在 push main / 打 tag 时跑 vet+test+前端构建 → amd64 冒烟（含 CSRF 403 断言、UID 1000 数据卷写）→ 发布多架构镜像到 `ghcr.io/teemosun/tallybook`（latest/日期/semver/sha 标签）。镜像构建细节见根 `Dockerfile`（pnpm → CGO=0 静态编译 → distroless nonroot）。
+- CI/CD：`.github/workflows/docker-publish.yml` 在 push main / 打 tag 时跑 vet+test+前端构建 → amd64 冒烟（含首页、JavaScript、CSRF 403 断言和 UID 1000 数据卷写）→ 发布 `linux/amd64` 镜像到 `ghcr.io/teemosun/tallybook`（latest/日期/semver/sha 标签）。CI 和根 `Dockerfile` 都使用 `frontend/package.json` 指定的 pnpm 版本。
 - 部署：`deploy/compose.yaml`（数据卷 ./data 须在主机快照覆盖范围；端口只绑回环/内网，认证交给反向代理）。M4 剩余事项=在部署主机上拉镜像起 compose 并配置反向代理。
 - `parsing` 编排：未命中 L1 的消息优先走 L3（带只读查询工具循环）。意图集 record/query/void/edit/clarify/help/out_of_scope（plan 归 out_of_scope；转账/还款/退款按收支+独立分类入账；澄清追问落 `pending_drafts`，下一条消息带草稿上下文重裁决）。help 由后端返回固定用法。**写操作安全模型**：record（原文证据）事务 C 直接入账；算账入账、撤销和改账一律落 `pending_ops` 待确认，用户回「确认/取消」（L1 本地直判）后在事务外执行，claim 守卫防重复，待确认操作按 30 分钟阈值清理。L1 本地直判 `撤销 #N`（也走确认）与 `确认/取消`。本地启发式只在模型不可用时兜底，`help`、`/help`、`帮助` 仍能获取用法。改编排或提示词时同步更新计划 §6.1 与 `realmodel_test.go` 用例集（跑法：`TALLY_BASE_URL/TALLY_API_KEY` 环境变量下 `go test -run TestRealModelRegression`）。

@@ -38,7 +38,7 @@ jobs:
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 10
+          package_json_file: frontend/package.json
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -93,7 +93,11 @@ jobs:
           done
           [ "$(docker inspect -f '{{.State.Health.Status}}' "$app_root")" = "healthy" ]
           curl -fsS http://127.0.0.1:18086/healthz | grep -q '"ok"'
-          curl -fsS http://127.0.0.1:18086/ | grep -q "TallyBook"
+          homepage=$(curl -fsS http://127.0.0.1:18086/)
+          grep -q '<title>TallyBook</title>' <<< "$homepage"
+          script=$(sed -n 's/.* src="\.\/\(assets\/[^" ]*\.js\)".*/\1/p' <<< "$homepage")
+          [ -n "$script" ]
+          curl -fsSI "http://127.0.0.1:18086/$script" | grep -qi '^content-type: .*javascript'
           # CSRF 守卫（语义见 webapi/csrf.go）：明确 cross-site 写请求 403；
           # 缺失 Sec-Fetch-Site 放行守卫（部分内核不携带该头），空 body 落业务校验 400
           code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18086/api/transactions \
@@ -129,9 +133,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
-
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -157,7 +158,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: .
-          platforms: linux/amd64,linux/arm64
+          platforms: linux/amd64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

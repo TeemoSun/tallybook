@@ -16,7 +16,7 @@
 | --- | --- | --- | --- |
 | D1 | ~~QQ 收消息~~ → **D11 取代** | 见 D11 | QQ 方案整体废弃 |
 | D2 | 解析用云端模型 | **glm-5.3-flash**，使用 OpenAI 兼容端点，思考强度 `reasoning_effort=low` | 实测结论见 §1.2；配置在线可改（D5） |
-| D3 | 部署目标 | **支持 Docker 的 Linux 主机** | 使用多架构镜像，通过反向代理提供同域 HTTPS |
+| D3 | 部署目标 | **支持 Docker 的 Linux x86_64 主机** | 发布 `linux/amd64` 镜像，通过反向代理提供同域 HTTPS |
 | D4 | 交付节奏 | **逐项动工（已确认）**：完成一项 commit + push 一项；阻塞点暂停问用户 | 用户会按通知执行注册/审批类操作 |
 | D5 | 运行时配置管理 | 模型端点/API Key/模型名/思考强度、QQ 凭证、保留期等全部放**网页设置页在线管理**，存 SQLite `settings` 表；环境变量仅作首次启动种子值 | Key 在 API 返回中打码；见 §10 |
 | D6 | 管理页认证 | **应用不做账号密码登录**，认证边界在后台反向代理，由部署者开启认证 | 应用端口仅内网/容器可达，禁止直接暴露；安全约束见 §13 |
@@ -448,7 +448,7 @@ getupdates 长轮询 goroutine
 
 ## 11. 部署（x86_64 Docker 主机）
 
-多阶段 Dockerfile：`node:24-slim` 构建前端 → `golang:1.27-alpine` `CGO_ENABLED=0 GOARCH=amd64` 编译（embed 前端 + `time/tzdata`）→ `distroless/static-debian12:nonroot`，目标 < 30MB。
+多阶段 Dockerfile：`node:22-alpine` 使用 `frontend/package.json` 锁定的 pnpm 构建前端 → `golang:1.27-alpine` `CGO_ENABLED=0 GOARCH=amd64` 编译（embed 前端 + `time/tzdata`）→ `distroless/static-debian12:nonroot`，目标 < 30MB。CI 统一使用同一 pnpm 版本，验证容器能提供首页和 JavaScript 后发布 `linux/amd64` 镜像。
 
 compose 单服务：volume 挂 `DATA_DIR`、日志轮转 10mb×3、nonroot、HEALTHCHECK `/healthz`。
 
