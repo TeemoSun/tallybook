@@ -15,7 +15,7 @@
 | # | 决策项 | 结论 | 备注 |
 | --- | --- | --- | --- |
 | D1 | ~~QQ 收消息~~ → **D11 取代** | 见 D11 | QQ 方案整体废弃 |
-| D2 | 解析用云端模型 | **glm-5.3-flash**，端点 `https://llm.example.com/v1`（OpenAI 兼容），思考强度 `reasoning_effort=low` | 实测结论见 §1.2；配置在线可改（D5） |
+| D2 | 解析用云端模型 | **glm-5.3-flash**，使用 OpenAI 兼容端点，思考强度 `reasoning_effort=low` | 实测结论见 §1.2；配置在线可改（D5） |
 | D3 | 部署目标 | **通用 x86_64 Docker 主机（Linux）**，开发环境（Linux 开发环境）开发 | 镜像按 amd64 构建；复用 反向代理 HTTPS 同域反代 |
 | D4 | 交付节奏 | **逐项动工（已确认）**：完成一项 commit + push 一项；阻塞点暂停问用户 | 用户会按通知执行注册/审批类操作 |
 | D5 | 运行时配置管理 | 模型端点/API Key/模型名/思考强度、QQ 凭证、保留期等全部放**网页设置页在线管理**，存 SQLite `settings` 表；环境变量仅作首次启动种子值 | Key 在 API 返回中打码；见 §10 |
@@ -423,7 +423,7 @@ getupdates 长轮询 goroutine
 
 | 键 | 默认 | 说明 |
 | --- | --- | --- |
-| `llm.base_url` | — | OpenAI 兼容端点（当前 `https://llm.example.com/v1`） |
+| `llm.base_url` | — | OpenAI 兼容端点，例如 `https://llm.example.com/v1` |
 | `llm.api_key` | — | 打码返回 `***` + 末 4 位；PUT 缺省不改 |
 | `llm.model` | — | 当前 `glm-5.3-flash` |
 | `llm.effort` | `low` | `off`→`thinking:{type:disabled}`，`low/medium/high`→`reasoning_effort` |
@@ -511,4 +511,4 @@ compose 单服务：volume 挂 `DATA_DIR`、日志轮转 10mb×3、nonroot、HEA
 | 被动回复 60 分钟窗口 | 重试总窗 55min，超窗 `dropped_window` 网页可见 |
 | 模型输出不稳定 | 后端不信模型金额/日期/方向；校验失败整批 pending；设置页可即时换模型/强度 |
 | 开发环境 低资源 | 低并行构建；镜像最后构建一次 |
-| 依赖拉取超时 | 走 192.0.2.2:8080 代理（单次命令级，不入仓库配置） |
+| 依赖拉取超时 | 使用本机配置的代理（单次命令级，不入仓库配置） |

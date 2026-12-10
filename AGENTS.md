@@ -49,7 +49,7 @@ make build              # 前端构建 + Go 静态编译（CGO_ENABLED=0）
 make migrate-new NAME=x # 新建迁移文件模板
 ```
 
-**本机环境**：Linux 开发环境——测试/构建用低并行度；Go 装在 `~/.local/go`（不要 `apt install golang`）；直连 GitHub 时好时坏，push 失败先重试 2-3 次，再试代理 `git -c http.proxy=http://192.0.2.2:8080 push`（代理只做单次命令参数，绝不写入仓库/全局配置；内网地址不走代理）。
+**本机环境**：Linux 开发环境——测试/构建用低并行度；Go 装在 `~/.local/go`（不要 `apt install golang`）；直连 GitHub 时好时坏，push 失败先重试 2-3 次，再试本机配置的代理 `git -c http.proxy="$GIT_HTTP_PROXY" push`（代理只做单次命令参数，绝不写入仓库/全局配置；内网地址不走代理）。
 
 ## 不可破坏的正确性不变量（改动前必读）
 
